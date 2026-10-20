@@ -93,7 +93,7 @@ void Main_WinMenu::activateWindow( QWidget *w )
 #ifdef Q_OS_WIN
         QMetaObject::invokeMethod( w, "raise", Qt::AutoConnection );
         QMetaObject::invokeMethod( w, "showNormal", Qt::AutoConnection );
-        QMetaObject::invokeMethod( w, "activateWindow", Qt::AutoConnection );
+        QMetaObject::invokeMethod( w, [w]() { w->activateWindow(); }, Qt::AutoConnection );
 #elif defined(Q_OS_LINUX)
         w->move( w->pos() + QPoint(26, 5) );
         QTimer::singleShot( 60, w, [w]()
@@ -106,7 +106,7 @@ void Main_WinMenu::activateWindow( QWidget *w )
 #else
         QMetaObject::invokeMethod( w, "raise", Qt::AutoConnection );
         QMetaObject::invokeMethod( w, "showNormal", Qt::AutoConnection );
-        QMetaObject::invokeMethod( w, "activateWindow", Qt::AutoConnection );
+        QMetaObject::invokeMethod( w, [w]() { w->activateWindow(); }, Qt::AutoConnection );
 #endif
     }
 }

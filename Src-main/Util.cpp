@@ -153,7 +153,7 @@ Error::~Error()
         ConsoleWindow   *w = app->console();
         QMetaObject::invokeMethod( w, "showNormal", Qt::AutoConnection );
         QMetaObject::invokeMethod( w, "raise", Qt::AutoConnection );
-        QMetaObject::invokeMethod( w, "activateWindow", Qt::AutoConnection );
+        QMetaObject::invokeMethod( w, [w]() { w->activateWindow(); }, Qt::AutoConnection );
     }
 }
 
