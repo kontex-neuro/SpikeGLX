@@ -15,10 +15,10 @@ jobs:
                     - os: windows-2022
                       arch: x64
                       base_name: windows-x86_64
-                    - os: macos-15
+                    - os: macos-26
                       arch: arm64
                       base_name: mac-arm64
-                    - os: macos-15
+                    - os: macos-26
                       arch: x64
                       base_name: mac-x86_64
 
@@ -31,12 +31,6 @@ jobs:
             - name: Setup Compiler (Windows)
               uses: ilammy/msvc-dev-cmd@138b1c783b65ec697d8342918306b7b2db4e88f1
               if: matrix.os == 'windows-2022'
-
-            - name: Setup Compiler (MacOS)
-              if: matrix.os == 'macos-15'
-              run: |
-                  echo "CC=$(brew --prefix llvm@18)/bin/clang" >> $GITHUB_ENV
-                  echo "CXX=$(brew --prefix llvm@18)/bin/clang++" >> $GITHUB_ENV
 
             - name: Install Qt
               uses: jurplel/install-qt-action@v4
@@ -73,7 +67,7 @@ jobs:
                   cp build/Release/package/SpikeGLX-*-win64.exe install/
 
             - name: Package SpikeGLX (macOS)
-              if: matrix.os == 'macos-15'
+              if: matrix.os == 'macos-26'
               env:
                   CERTIFICATE_BASE64: ${{ secrets.CERTIFICATE_BASE64 }}
                   CERTIFICATE_PWD: ${{ secrets.CERTIFICATE_PWD }}
