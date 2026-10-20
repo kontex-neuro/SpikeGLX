@@ -34,6 +34,8 @@
 //
 bool CimAcqImec::_aux_sizeStreamBufs( const CimCfg::ImProbeTable &T )
 {
+// XDAQ: libxdaq_npapi has no input latency parameter to tune.
+#if 0
     NP_ErrorCode    err;
 
     err = np_setParameter( NP_PARAM_INPUT_LATENCY_US,
@@ -45,6 +47,9 @@ bool CimAcqImec::_aux_sizeStreamBufs( const CimCfg::ImProbeTable &T )
             .arg( makeErrorString( err ) ) );
         return false;
     }
+#else
+    Q_UNUSED( T )
+#endif
 
     return true;
 }
