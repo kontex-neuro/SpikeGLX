@@ -3,6 +3,8 @@
 
 #include "SVShankCtl.h"
 
+#include <QMenu>
+
 /* ---------------------------------------------------------------- */
 /* Types ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
@@ -12,13 +14,7 @@ class SVShankCtl_Im : public SVShankCtl
     Q_OBJECT
 
 private:
-    QAction *audioLAction,
-            *audioBAction,
-            *audioRAction,
-            *spike1Action,
-            *spike2Action,
-            *spike3Action,
-            *spike4Action;
+    QMenu   m;
     int     ip;
 
 public:
@@ -31,12 +27,14 @@ public:
     virtual void mapChanged();
     virtual void qf_enable();
     virtual void setAnatomyPP( const QString &elems, int sk );
+    virtual void setEmitters( int blue, int red );
     virtual void colorTraces( MGraphX *theX, std::vector<MGraphY> &vY );
     virtual QString getLbl( int s, int r ) const;
 
 public slots:
     virtual void cursorOver( int ic, bool shift );
     virtual void lbutClicked( int ic, bool shift );
+    virtual void rbutReleased( QPoint globalPos );
 
     void setAudioL();
     void setAudioB();

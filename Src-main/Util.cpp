@@ -15,6 +15,10 @@
 #include <QRegularExpression>
 #include <QUrl>
 
+#ifdef Q_OS_LINUX
+#include <QDataStream>
+#endif
+
 /* ---------------------------------------------------------------- */
 /* Internal macros ------------------------------------------------ */
 /* ---------------------------------------------------------------- */
@@ -34,6 +38,44 @@
 /* ---------------------------------------------------------------- */
 
 namespace Util {
+
+/* ---------------------------------------------------------------- */
+/* Log messages to file ------------------------------------------- */
+/* ---------------------------------------------------------------- */
+
+QString Logf::fname;
+
+Logf::Logf() : stream(&str, QIODevice::WriteOnly)
+{
+}
+
+
+Logf::~Logf()
+{
+    static QMutex   logMtx;
+    QMutexLocker    ml( &logMtx );
+
+    if( fname.isEmpty() )
+        return;
+
+    QString msg =
+        QString("[Thd %1 CPU %2 %3] %4")
+            .arg( quint64(QThread::currentThreadId()) )
+            .arg( getCurProcessorIdx() )
+            .arg( dateTime2Str(
+                    QDateTime::currentDateTime(),
+                    "M/dd/yy hh:mm:ss.zzz" ) )
+            .arg( str );
+
+    QFile   fo( fname );
+    (void)fo.open( QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text );
+    QTextStream to( &fo );
+    to << QString("%1\n").arg( msg );
+    fo.flush();
+    fo.close();
+
+    qDebug( STR2CHR(msg) );
+}
 
 /* ---------------------------------------------------------------- */
 /* Log messages to console ---------------------------------------- */
@@ -405,7 +447,16 @@ QString rmvLastSlash( const QString &path )
 
 QString appPath()
 {
-    QString path = QDir::currentPath();
+    QString path;
+
+#ifdef Q_OS_LINUX
+    QByteArray  appImage = qgetenv( "APPIMAGE" );
+
+    if( !appImage.isEmpty() )
+        return QFileInfo( QString::fromUtf8( appImage ) ).absolutePath();
+#endif
+
+    path = QDir::currentPath();
 
 #ifdef Q_OS_MAC
     QDir    D( path );
@@ -534,7 +585,7 @@ qint64 readThreaded(
             fofffinal   = foffstart + bytes,
             doffset     = 0,
             nread;
-    int     nT          = vF.size();
+    int     nT          = (int)vF.size();
 
     nread = bytes / nT;
     --nT;
@@ -788,6 +839,83 @@ QString getMyIPAddress()
 QString getHostName()
 {
     return QHostInfo::localHostName();
+}
+
+/* ---------------------------------------------------------------- */
+/* Windows -------------------------------------------------------- */
+/* ---------------------------------------------------------------- */
+
+QByteArray geomSave( const QWidget *w, int dx, int dy )
+{
+#ifdef Q_OS_WIN
+
+    Q_UNUSED( dx )
+    Q_UNUSED( dy )
+
+#elif defined(Q_OS_LINUX)
+
+    QByteArray  data = w->saveGeometry();
+
+    int x_fix = dx,
+        y_fix = dy;
+
+    QDataStream in( &data, QIODevice::ReadOnly );
+    in.setVersion( QDataStream::Qt_DefaultCompiledVersion );
+
+    QByteArray  newData;
+    QDataStream out( &newData, QIODevice::WriteOnly );
+    out.setVersion( QDataStream::Qt_DefaultCompiledVersion );
+
+    if( in.atEnd() )
+        return data;
+
+    quint32     magic;
+    quint16     majorversion,
+                minorversion;
+    QRect       frameRect,
+                normalRect;
+    qint32      screenIdx;
+    quint8      maxiState,
+                fullScreenState;
+    quint32     screenWidth;
+    QRect       geom;
+
+    in  >> magic
+        >> majorversion
+        >> minorversion
+        >> frameRect
+        >> normalRect
+        >> screenIdx
+        >> maxiState
+        >> fullScreenState
+        >> screenWidth
+        >> geom;
+
+    if( !frameRect.isNull() )
+        frameRect.translate( x_fix, y_fix );
+
+    if( !normalRect.isNull() )
+        normalRect.translate( x_fix, y_fix );
+
+    if( !geom.isNull() )
+        geom.translate( x_fix, y_fix );
+
+    out << magic
+        << majorversion
+        << minorversion
+        << frameRect
+        << normalRect
+        << screenIdx
+        << maxiState
+        << fullScreenState
+        << screenWidth
+        << geom;
+
+    return newData;
+
+ #endif
+
+    return w->saveGeometry();
 }
 
 /* ---------------------------------------------------------------- */

@@ -98,6 +98,21 @@ ChanMap* DataFileNI::chanMap() const
 }
 
 
+int DataFileNI::subclassGetAcqChanCount( const DAQ::Params &p )
+{
+    return p.stream_nChans( jsNI, 0 );
+}
+
+
+void DataFileNI::subclassGetSavChanCount( const DAQ::Params &p )
+{
+    nSavedChans = 0;
+
+    if( subclassGetAcqChanCount( p ) )
+        nSavedChans = p.ni.sns.saveBits.count( true );
+}
+
+
 bool DataFileNI::subclassParseMetaData( QString *error )
 {
     Q_UNUSED( error )
@@ -139,6 +154,7 @@ void DataFileNI::subclassStoreMetaData( const DAQ::Params &p )
     kvp["niXDChans1"]           = p.ni.uiXDStr1;
     kvp["niXDBytes1"]           = p.ni.xdBytes1;
     kvp["niMuxFactor"]          = p.ni.muxFactor;
+    kvp["niLowLatency"]         = p.ni.ll_NI;
     kvp["niStartEnable"]        = p.ni.startEnable;
     kvp["niStartLine"]          = p.ni.startLine;
     kvp["niAiTermination"]      = CniCfg::termConfigToString( p.ni.termCfg );
@@ -190,23 +206,6 @@ void DataFileNI::subclassStoreMetaData( const DAQ::Params &p )
 }
 
 
-int DataFileNI::subclassGetAcqChanCount( const DAQ::Params &p )
-{
-    return p.stream_nChans( jsNI, 0 );
-}
-
-
-int DataFileNI::subclassGetSavChanCount( const DAQ::Params &p )
-{
-    int nSaved = 0;
-
-    if( subclassGetAcqChanCount( p ) )
-        nSaved = p.ni.sns.saveBits.count( true );
-
-    return nSaved;
-}
-
-
 // snsMnMaXaDw = saved stream channel counts.
 //
 void DataFileNI::subclassSetSNSChanCounts(
@@ -230,22 +229,22 @@ void DataFileNI::subclassSetSNSChanCounts(
 
     memset( niEachTypeCnt, 0, CniCfg::niNTypes*sizeof(int) );
 
-    while( i < n && snsFileChans[i] < cum[CniCfg::niTypeMN] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CniCfg::niTypeMN] ) {
         ++niEachTypeCnt[CniCfg::niTypeMN];
         ++i;
     }
 
-    while( i < n && snsFileChans[i] < cum[CniCfg::niTypeMA] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CniCfg::niTypeMA] ) {
         ++niEachTypeCnt[CniCfg::niTypeMA];
         ++i;
     }
 
-    while( i < n && snsFileChans[i] < cum[CniCfg::niTypeXA] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CniCfg::niTypeXA] ) {
         ++niEachTypeCnt[CniCfg::niTypeXA];
         ++i;
     }
 
-    while( i < n && snsFileChans[i] < cum[CniCfg::niTypeXD] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CniCfg::niTypeXD] ) {
         ++niEachTypeCnt[CniCfg::niTypeXD];
         ++i;
     }

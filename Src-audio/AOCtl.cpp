@@ -8,6 +8,7 @@
 #include "Run.h"
 #include "SignalBlocker.h"
 #include "AODevRtAudio.h"
+#include "AODevSim.h"
 
 #include <QKeyEvent>
 #include <QMessageBox>
@@ -68,7 +69,7 @@ void AOCtl::User::saveSettings( bool remote ) const
 
     STDSETTINGS( settings, file );
 
-    for( int iq = 0, nq = each.size(); iq < nq; ++iq ) {
+    for( int iq = 0, nq = (int)each.size(); iq < nq; ++iq ) {
 
         settings.beginGroup( QString("AOCtl_%1").arg( p.iq2stream( iq ) ) );
             each[iq].saveSettings( settings );
@@ -204,10 +205,12 @@ qint16 AOCtl::Derived::vol( qint16 val, double vol ) const
 /* AOCtl ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-AOCtl::AOCtl( const DAQ::Params &p, QWidget *parent )
-    :   QWidget(parent), p(p), usr(p), dlgShown(false)
+AOCtl::AOCtl( const DAQ::Params &p )
+    :   QWidget(0), p(p), usr(p), dlgShown(false)
 {
-#if 1
+    setAttribute( Qt::WA_DeleteOnClose, false );
+
+#ifdef Q_OS_WIN
     aoDev = new AODevRtAudio( this, p );
 #else
     aoDev = new AODevSim( this, p );
@@ -257,9 +260,9 @@ void AOCtl::predelete()
 //
 // Callable from any thread.
 //
-bool AOCtl::uniqueAIs( std::vector<int> &vAI, const QString &stream ) const
+bool AOCtl::uniqueChans( std::vector<int> &vChan, const QString &stream ) const
 {
-    vAI.clear();
+    vChan.clear();
 
 // --------
 // Matches?
@@ -277,10 +280,10 @@ bool AOCtl::uniqueAIs( std::vector<int> &vAI, const QString &stream ) const
         QMutexLocker        ml( &aoMtx );
         const EachStream    &E = usr.each[p.stream2iq( stream )];
 
-        vAI.push_back( E.left );
+        vChan.push_back( E.left );
 
         if( nDevChans > 1 && E.right != E.left )
-            vAI.push_back( E.right );
+            vChan.push_back( E.right );
     }
 
     return true;
@@ -674,7 +677,7 @@ void AOCtl::ctorCheckAudioSupport()
         ctorErr = "No audio output hardware found on this machine.";
 
     if( !ctorErr.isEmpty() )
-        Warning() << "Audio error: " << ctorErr;
+        Warning() << "Audio warning: " << ctorErr;
 }
 
 
@@ -796,7 +799,7 @@ void AOCtl::saveScreenState() const
 {
     STDSETTINGS( settings, "windowlayout" );
 
-    settings.setValue( "WinLayout_Audio/geometry", saveGeometry() );
+    settings.setValue( "WinLayout_Audio/geometry", geomSave( this, 26, 5 ) );
 }
 
 

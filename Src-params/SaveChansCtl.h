@@ -3,25 +3,22 @@
 
 #include "CimCfg.h"
 
-#include <QWidget>
+#include <QDialog>
 
 namespace Ui {
 class IMSaveChansDlg;
 }
 
-class QDialog;
-
 /* ---------------------------------------------------------------- */
 /* Types ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-class SaveChansCtl : public QObject
+class SaveChansCtl : public QDialog
 {
     Q_OBJECT
 
 private:
     QWidget                 *parent;
-    QDialog                 *svDlg;
     Ui::IMSaveChansDlg      *svUI;
     const CimCfg::PrbEach   &E;
     int                     ip,
@@ -33,10 +30,13 @@ public:
     SaveChansCtl( QWidget *parent, const CimCfg::PrbEach &E, int ip );
     virtual ~SaveChansCtl();
 
-    bool edit( QString &uistr, bool &lfPairChk );
+    bool edit( QString &uistr, bool &lfPairChk, bool &exclBadShks );
 
 private slots:
-    void setBut();
+    void applyBut();
+
+private:
+    bool getCurBits( QBitArray &b );
 };
 
 #endif  // SAVECHANSCTL_H

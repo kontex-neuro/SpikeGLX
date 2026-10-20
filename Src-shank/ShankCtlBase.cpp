@@ -15,11 +15,23 @@
 /* ctor/dtor ------------------------------------------------------ */
 /* ---------------------------------------------------------------- */
 
+#ifdef Q_OS_WIN
+
 ShankCtlBase::ShankCtlBase( QWidget *parent, uint8_t sr_mask, bool modal )
-    :   QDialog(parent), scUI(0), seTab(0),
-        modal_map(0), sr_mask(sr_mask), modal(modal)
+    :   QDialog(modal ? 0 : parent), cfgdlg(parent), scUI(0), _scroll(0),
+        seTab(0), modal_map(0), sr_mask(sr_mask), modal(modal), autosize(false)
 {
 }
+
+#else
+
+ShankCtlBase::ShankCtlBase( QWidget *parent, uint8_t sr_mask, bool modal )
+    :   QDialog(0), cfgdlg(parent), scUI(0), _scroll(0),
+        seTab(0), modal_map(0), sr_mask(sr_mask), modal(modal)
+{
+}
+
+#endif
 
 
 ShankCtlBase::~ShankCtlBase()
@@ -38,11 +50,6 @@ ShankCtlBase::~ShankCtlBase()
         delete scUI;
         scUI = 0;
     }
-
-    if( _scroll ) {
-        delete _scroll;
-        _scroll = 0;
-    }
 }
 
 /* ---------------------------------------------------------------- */
@@ -54,45 +61,39 @@ void ShankCtlBase::baseInit( const IMROTbl *R, bool hasViewTab )
     scUI = new Ui::ShankWindow;
     scUI->setupUi( this );
 
-    // Edit the layout to replace the scroll QWidget with
-    // a container holding a proper ShankScroll. Crucially,
-    // the ShankScroll is not in the parent-child hierarchy
-    // so does not interfere with owning windows. We must
-    // show and delete the embedded _scroll manually.
-    {
-        _scroll = new ShankScroll();
-        _scroll->setWindowFlags( Qt::FramelessWindowHint );
+// Swap in real scrolling opengl widget for placeholder
 
-        QWindow     *W = QWindow::fromWinId( _scroll->winId() );
-        QWidget     *C = QWidget::createWindowContainer( W );
+    _scroll = new ShankScroll( this );
 
-        QSizePolicy szp( QSizePolicy::Policy::MinimumExpanding,
-                         QSizePolicy::Policy::MinimumExpanding );
-        szp.setHorizontalStretch( 0 );
-        szp.setVerticalStretch( 0 );
-        szp.setHeightForWidth( C->sizePolicy().hasHeightForWidth() );
-        C->setSizePolicy( szp );
-        C->setMinimumSize( QSize( 80, 0 ) );
+    QSizePolicy szp( QSizePolicy::Policy::MinimumExpanding,
+                     QSizePolicy::Policy::MinimumExpanding );
+    szp.setHorizontalStretch( 0 );
+    szp.setVerticalStretch( 0 );
+    szp.setHeightForWidth( _scroll->sizePolicy().hasHeightForWidth() );
+    _scroll->setSizePolicy( szp );
+    _scroll->setMinimumSize( QSize( 80, 0 ) );
 
-        QGridLayout *G = findChild<QGridLayout*>("gridLayout");
-        QWidget     *X = findChild<QWidget*>("scroll");
-        QLayoutItem *I = G->replaceWidget( X, C );
+    QGridLayout *G = findChild<QGridLayout*>("gridLayout");
+    QWidget     *X = findChild<QWidget*>("scroll");
+    QLayoutItem *I = G->replaceWidget( X, _scroll );
 
-        if( I ) {
-            if( I->widget() )
-                delete I->widget();
-            delete I;
-        }
+    if( I ) {
+        if( I->widget() )
+            delete I->widget();
+        delete I;
     }
 
+// Signals
+
     ConnectUI( view(), SIGNAL(gridHover(int,int,bool)), this, SLOT(gridHover(int,int,bool)) );
-    ConnectUI( view(), SIGNAL(gridClicked(int,int,int,bool)), this, SLOT(gridClicked(int,int,int,bool)) );
+    ConnectUI( view(), SIGNAL(gridClicked(int,int,int,bool,bool)), this, SLOT(gridClicked(int,int,int,bool,bool)) );
     ConnectUI( view(), SIGNAL(lbutReleased()), this, SLOT(lbutReleased()) );
+    ConnectUI( view(), SIGNAL(rbutReleased(QPoint,int,int,int,bool)), this, SLOT(rbutReleased(QPoint,int,int,int,bool)) );
+
+// Imro
 
     if( R )
         view()->setImro( R, sr_mask );
-
-// Modal
 
     if( modal ) {
         if( modal_map )
@@ -120,27 +121,37 @@ void ShankCtlBase::baseInit( const IMROTbl *R, bool hasViewTab )
 // Window
 
     if( modal ) {
-        setWindowModality( Qt::WindowModal );
+        setWindowModality( Qt::ApplicationModal );
+        setWindowFlag( Qt::WindowStaysOnTopHint, true );
         setWindowFlag( Qt::WindowContextHelpButtonHint, false );
         setWindowFlag( Qt::WindowCloseButtonHint, false );
         setWindowTitle( "IMRO Table Editor" );
 
         // cur width of editor, height taller than parent
-        int h = int(1.10 * parentWidget()->height());
+        int h = int(1.10 * cfgdlg->height());
         h = qMin( h,
             QApplication::primaryScreen()->availableGeometry().height()
             - 40 );
 
-        // Actualize geometry using show()
+        // actualize geometry using show()
         show();
-        _scroll->show();
-        guiBreathe();
 
         // update cur width based on square pads
         resize( width() + view()->deltaWidth(), h );
+
+        // center over cfgdlg
+        QRect   rCfg = cfgdlg->frameGeometry(),
+                rDlg = frameGeometry();
+        move(
+            rCfg.center().x() - rDlg.width()/2,
+            rCfg.center().y() - rDlg.height()/2 );
     }
     else {
-        setWindowFlag( Qt::Tool, true );
+#ifdef Q_OS_WIN
+        setWindowFlags( Qt::Tool );
+#else
+        setWindowFlag( Qt::WindowStaysOnTopHint, true );
+#endif
         setAttribute( Qt::WA_DeleteOnClose, false );
     }
 }
@@ -158,18 +169,20 @@ void ShankCtlBase::setOriginal( const QString &inFile )
 void ShankCtlBase::showDialog()
 {
     showNormal();
-    _scroll->show();
     _scroll->scrollToSelected();
 
     if( !modal ) {
+        if( autosize ) {
+            QSize   S = size();
+            S.setWidth( S.width() + view()->deltaWidth() );
+            resize( S );
+            autosize = false;
+        }
         qf_enable();
         mainApp()->modelessOpened( this );
     }
-    else {
-        // Run exec() here, but not needed
-        //
-        // exec();
-    }
+    else
+        exec();
 }
 
 
@@ -221,10 +234,10 @@ void ShankCtlBase::gridHover( int s, int r, bool quiet )
 }
 
 
-void ShankCtlBase::gridClicked( int s, int c, int r, bool shift )
+void ShankCtlBase::gridClicked( int s, int cVis, int r, bool shift, bool ctrl )
 {
     if( !scUI->tabsW->currentIndex() )
-        seTab->gridClicked( s, c, r, shift );
+        seTab->gridClicked( s, cVis, r, shift, ctrl );
 }
 
 
@@ -232,6 +245,17 @@ void ShankCtlBase::lbutReleased()
 {
     if( !scUI->tabsW->currentIndex() )
         seTab->lbutReleased();
+}
+
+
+void ShankCtlBase::rbutReleased( QPoint globalPos, int s, int cVis, int r, bool inMap )
+{
+    if( scUI->tabsW->currentIndex() ||
+        !seTab->rbutReleased( globalPos, s, cVis, r ) ) {
+
+        if( inMap )
+            emit rbutReleased( globalPos );
+    }
 }
 
 /* ---------------------------------------------------------------- */
@@ -249,6 +273,11 @@ bool ShankCtlBase::eventFilter( QObject *watched, QEvent *event )
 
         if( e->modifiers() == Qt::ControlModifier ) {
 
+            if( e->key() == Qt::Key_Z ) {
+                mainApp()->act.raiseConsAct->trigger();
+                e->ignore();
+                return true;
+            }
             if( e->key() == Qt::Key_A ) {
                 mainApp()->act.aoDlgAct->trigger();
                 e->ignore();
@@ -284,7 +313,7 @@ void ShankCtlBase::restoreScreenState()
     if( !restoreGeometry(
         settings.value( screenStateName() ).toByteArray() ) ) {
 
-        // Get size from form, or do nothing.
+        autosize = true;
     }
 }
 
@@ -293,7 +322,7 @@ void ShankCtlBase::saveScreenState() const
 {
     STDSETTINGS( settings, "windowlayout" );
 
-    settings.setValue( screenStateName(), saveGeometry() );
+    settings.setValue( screenStateName(), geomSave( this, 26, 5 ) );
 }
 
 

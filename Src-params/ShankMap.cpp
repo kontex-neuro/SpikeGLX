@@ -131,7 +131,7 @@ void ShankMap::fillDefaultNiSaved( int nChan, const QVector<uint> &saved )
 
             int chan = 2*ir + ic;
 
-            if( chan < nChan && saved.contains( chan ) )
+            if( chan < nChan && saved.contains( (uint)chan ) )
                 e.push_back( ShankMapDesc( 0, ic, ir, 1 ) );
         }
     }
@@ -170,7 +170,7 @@ void ShankMap::chanOrderFromMapIm( QString &s, int nLF ) const
     QString     s2;
     QTextStream tsAP( &s,  QIODevice::WriteOnly );
     QTextStream tsLF( &s2, QIODevice::WriteOnly );
-    int         nC = e.size(),
+    int         nC = (int)e.size(),
                 v;
 
 // first item
@@ -241,7 +241,7 @@ void ShankMap::revChanOrderFromMapIm( QString &s, int nLF ) const
     QString     s2;
     QTextStream tsAP( &s,  QIODevice::WriteOnly );
     QTextStream tsLF( &s2, QIODevice::WriteOnly );
-    int         nC = e.size(),
+    int         nC = (int)e.size(),
                 v;
 
 // first item
@@ -304,9 +304,7 @@ void ShankMap::inverseMap( QMap<ShankMapDesc,uint> &inv ) const
 {
     inv.clear();
 
-    int n = e.size();
-
-    for( int i = 0; i < n; ++i )
+    for( int i = 0, n = (int)e.size(); i < n; ++i )
         inv[e[i]] = i;
 }
 
@@ -329,7 +327,7 @@ QString ShankMap::toString() const
 {
     QString     s;
     QTextStream ts( &s, QIODevice::WriteOnly );
-    int         n = e.size();
+    int         n = (int)e.size();
 
     ts << "(" << ns << "," << nc << "," << nr << ")";
 
@@ -366,7 +364,7 @@ QString ShankMap::toWhSpcSepString() const
 {
     QString     s;
     QTextStream ts( &s, QIODevice::WriteOnly );
-    int         n = e.size();
+    int         n = (int)e.size();
 
     ts << ns << "," << nc << "," << nr << "\n";
 
@@ -460,7 +458,8 @@ bool ShankMap::loadFile( QString &msg, const QString &path )
         }
     }
     else {
-        msg = QString("Error opening '%1'").arg( fi.fileName() );
+        msg = QString("File error <%1> opening(read) '%2'")
+        .arg( f.errorString() ).arg( fi.fileName() );
         return false;
     }
 }
@@ -486,7 +485,8 @@ bool ShankMap::saveFile( QString &msg, const QString &path ) const
         }
     }
     else {
-        msg = QString("Error opening '%1'").arg( fi.fileName() );
+        msg = QString("File error <%1> opening(write) '%2'")
+        .arg( f.errorString() ).arg( fi.fileName() );
         return false;
     }
 }

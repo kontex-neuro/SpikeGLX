@@ -5,32 +5,29 @@
 
 #include "IMEC/NeuropixAPI.h"
 
-#include <QObject>
+#include <QDialog>
 
 namespace Ui {
 class IMBISTDlg;
 }
 
-class QDialog;
-
 /* ---------------------------------------------------------------- */
 /* Types ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-class IMBISTCtl : public QObject
+class IMBISTCtl : public QDialog
 {
     Q_OBJECT
 
 private:
-    QDialog             *dlg;
     Ui::IMBISTDlg       *bistUI;
-    std::vector<int>    openSlots;
+    std::vector<int>    openSlots4;
     QString             pn;
     int                 type;
     bool                testEEPROM;
 
 public:
-    IMBISTCtl( QObject *parent = 0 );
+    IMBISTCtl();
     virtual ~IMBISTCtl();
 
 private slots:
@@ -42,15 +39,17 @@ private slots:
 private:
     void write( const QString &s );
     void writeMapMsg( int slot );
+    bool openSlot();
+    void closeSlots();
+    bool mapBus4();
     bool okVersions();
-    bool _openSlot();
-    void _closeSlots();
-    bool _openProbe();
-    void _closeProbe();
     bool probeType();
     bool EEPROMCheck();
-    bool stdStart( int itest, int secs = 0 );
-    void stdFinish( Neuropixels::NP_ErrorCode err );
+    bool openProbe();
+    void closeProbe();
+    void stdStart( int itest, int secs = 0 );
+    void stdFinish4( Neuropixels::NP_ErrorCode err );
+    void stdFinish();
     bool test_bistBS();
     void test_bistHB();
     void test_bistPRBS();

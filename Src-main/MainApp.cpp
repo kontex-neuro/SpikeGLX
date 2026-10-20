@@ -90,7 +90,7 @@ void AppData::makePathAbsolute( QString &path ) const
 void AppData::dataDirDlg()
 {
     remoteMtx.lock();
-    DataDirCtl  D( 0, slDataDir, multidrive );
+    DataDirCtl  D( slDataDir, multidrive );
     remoteMtx.unlock();
 
     D.run();
@@ -176,7 +176,7 @@ void AppData::loadDataDir( QSettings &S )
     slDataDir   = S.value( "dataDir" ).toStringList();
     multidrive  = S.value( "multidrive", false ).toBool();
 
-    if( slDataDir.isEmpty() || !QFileInfo( slDataDir[0] ).exists() ) {
+    if( slDataDir.isEmpty() || !QFileInfo::exists( slDataDir[0] ) ) {
 
         const char  *defDataDir = "SGL_DATA";
 
@@ -224,7 +224,7 @@ void npcallback( int level, time_t ts, const char *module, const char *msg )
 {
     Log()<<QString("L%1 [%2] \"%3\"").arg( level ).arg( module ).arg( msg );
     QFile   fo( "api_out.txt" );
-    fo.open( QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text );
+    (void)fo.open( QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text );
     QTextStream to( &fo );
     to << QString("L%1 [%2] \"%3\"\n").arg( level ).arg( module ).arg( msg );
     fo.flush();
@@ -272,7 +272,6 @@ MainApp::MainApp( int &argc, char **argv )
 // -----------
 
     consoleWindow = new ConsoleWindow;
-    consoleWindow->setAttribute( Qt::WA_DeleteOnClose, false );
     consoleWindow->show();
 
 #ifdef Q_OS_MACX
@@ -290,7 +289,6 @@ MainApp::MainApp( int &argc, char **argv )
     Log() << "Application started";
 
     mxWin = new MetricsWindow;
-    mxWin->setAttribute( Qt::WA_DeleteOnClose, false );
     ConnectUI( mxWin, SIGNAL(closed(QWidget*)), this, SLOT(modelessClosed(QWidget*)) );
 
 // -------------
@@ -300,7 +298,6 @@ MainApp::MainApp( int &argc, char **argv )
     configCtl = new ConfigCtl;
 
     aoCtl = new AOCtl( configCtl->acceptedParams );
-    aoCtl->setAttribute( Qt::WA_DeleteOnClose, false );
     aoCtl->setWindowTitle( APPNAME " - Audio Settings" );
     ConnectUI( aoCtl, SIGNAL(closed(QWidget*)), this, SLOT(modelessClosed(QWidget*)) );
 
@@ -847,11 +844,11 @@ static void test1()
 {
     QFile   fc( "C:/Users/karshb/Desktop/SGLBUILD/FIXU/CatGT/CatGT-win/catgt_SC048_010121_g0/SC048_010121_g0_tcat.nidq.iXA_4_3.txt" ),
             ft( "C:/Users/karshb/Desktop/SGLBUILD/FIXU/CatGT/CatGT-win/catgt_SC048_010121_g0/SC048_010121_g0_tcat.nidq.XD_7_2_0.txt" );
-    fc.open( QIODevice::ReadOnly | QIODevice::Text );
-    ft.open( QIODevice::ReadOnly | QIODevice::Text );
+    (void)fc.open( QIODevice::ReadOnly | QIODevice::Text );
+    (void)ft.open( QIODevice::ReadOnly | QIODevice::Text );
 
     QFile   fo( "C:/Users/karshb/Desktop/SGLBUILD/FIXU/CatGT/CatGT-win/catgt_SC048_010121_g0/out.txt" );
-    fo.open( QIODevice::WriteOnly | QIODevice::Text );
+    (void)fo.open( QIODevice::WriteOnly | QIODevice::Text );
     QTextStream to( &fo );
 
     for(;;) {
@@ -962,7 +959,7 @@ static void test1()
     }
 
     QFile   fo( "V:/AA_SGLX/UHD2/out.txt" );
-    fo.open( QIODevice::WriteOnly | QIODevice::Text );
+    (void)fo.open( QIODevice::WriteOnly | QIODevice::Text );
     QTextStream to( &fo );
 
     for(int ic = 0; ic < 384; ++ic ) {
@@ -985,7 +982,7 @@ static void test1()
     int low = -0.24*mv2bits;
     int hi = 0.44*mv2bits;
     QFile fi( "V:/AA_SGLX/hctest/latency_meas/cpp_latent_g0_t0.imec0.lf.bin" );
-    fi.open( QIODevice::ReadOnly );
+    (void)fi.open( QIODevice::ReadOnly );
     qint64 N = fi.size() / 2;
     QVector<short> D(N);
     fi.read( (char*)&D[0], 2*N );
@@ -1102,7 +1099,42 @@ void MainApp::file_NewRun()
 
 bool MainApp::file_AskStopRun()
 {
-    return run->askThenStopRun();
+    if( !run->isRunning() )
+        return true;
+
+    int yesNo = QMessageBox::question(
+        0,
+        "Stop Current Acquisition",
+        "Acquisition in progress.\n"
+        "Are you sure you want to stop?",
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No );
+
+    processEvents();
+
+    if( yesNo == QMessageBox::Yes ) {
+
+        QMessageBox *M = new QMessageBox(
+            QMessageBox::Information,
+            "Closing Files",
+            "Closing files...please wait.",
+            QMessageBox::NoButton,
+            0 );
+
+        M->show();
+        processEvents();
+        processEvents();
+        processEvents();
+
+        run->stopRun();
+
+        delete M;
+        processEvents();
+
+        return true;
+    }
+
+    return false;
 }
 
 
@@ -1139,6 +1171,8 @@ void MainApp::file_AskQuit()
 
         M->show();
         processEvents();
+        processEvents();
+        processEvents();
 
         run->stopRun();
 
@@ -1158,7 +1192,7 @@ void MainApp::tools_VerifySha1()
 {
 // Sha1Verifier is self-deleting object
 
-    new Sha1Verifier;
+    new Sha1Verifier;   // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks)
 }
 
 
@@ -1167,7 +1201,6 @@ void MainApp::tools_ShowPar2Win()
     if( !par2Win ) {
 
         par2Win = new Par2Window;
-        par2Win->setAttribute( Qt::WA_DeleteOnClose, false );
         par2Win->setWindowTitle( APPNAME " - Par2 Redundancy Tool" );
         par2Win->setWindowIcon( QPixmap(ParWindowIcon_xpm) );
         ConnectUI( par2Win, SIGNAL(closed(QWidget*)), this, SLOT(modelessClosed(QWidget*)) );
@@ -1189,7 +1222,7 @@ void MainApp::tools_CalSRate()
         return;
     }
 
-    CalSRateCtl rateCtl( consoleWindow );
+    CalSRateCtl rateCtl;
 }
 
 
@@ -1222,7 +1255,7 @@ void MainApp::tools_ImBist()
         return;
     }
 
-    IMBISTCtl bistCtl( consoleWindow );
+    IMBISTCtl bistCtl;
 #endif
 }
 
@@ -1239,7 +1272,7 @@ void MainApp::tools_ImHst()
         return;
     }
 
-    IMHSTCtl hstCtl( consoleWindow );
+    IMHSTCtl hstCtl;
 #endif
 }
 
@@ -1256,7 +1289,7 @@ void MainApp::tools_ImFirmware()
         return;
     }
 
-    IMFirmCtl firmCtl( consoleWindow );
+    IMFirmCtl firmCtl;
 #endif
 }
 
@@ -1286,6 +1319,29 @@ void MainApp::tools_ToggleEditLog()
 void MainApp::tools_SaveLogFile()
 {
     consoleWindow->saveToFile();
+}
+
+
+void MainApp::window_RaiseConsole()
+{
+    if( !consoleWindow )
+        return;
+
+#ifdef Q_OS_WIN
+        consoleWindow->raise();
+        consoleWindow->showNormal();
+        consoleWindow->activateWindow();
+#elif defined(Q_OS_LINUX)
+        consoleWindow->move( consoleWindow->pos() + QPoint(26, 5) );
+        QWidget *w = consoleWindow;
+        QTimer::singleShot( 60, w, [w]()
+        {
+            w->hide();
+            w->raise();
+            w->showNormal();
+            w->activateWindow();
+        });
+#endif
 }
 
 
@@ -1328,7 +1384,7 @@ void MainApp::window_ShowHideGraphs()
 
 void MainApp::window_WVDlg()
 {
-    WavePlanCtl W( 0 );
+    WavePlanCtl W;
 }
 
 
@@ -1378,14 +1434,14 @@ void MainApp::help_ExploreApp()
 
 void MainApp::help_About()
 {
-    QMessageBox about( consoleWindow );
+    QMessageBox about( 0 );
     about.setWindowTitle( "About " APPNAME );
     about.setText(
         "<!DOCTYPE html>"
         "<html>"
         "<body>"
         "<h2>" VERS_SGLX_STR "</h2>"
-        "<h3>Author: <a href=\"mailto:karshb@janelia.hhmi.org\">Bill Karsh</a></h3>"
+        "<h3>Authors: <a href=\"mailto:billkarsh@protonmail.com\">Bill Karsh</a>, <a href=\"mailto:jcolonell@protonmail.com\">Jennifer Colonell</a></h3>"
         "<p>Based on the SpikeGL extracellular data acquisition system originally developed by Calin A. Culianu.</p>"
         "<p>Copyright (c) 2025, Howard Hughes Medical Institute, All rights reserved.</p>"
         "<p>Use is subject to Janelia Research Campus Software Copyright license terms:<br><a href=\"http://license.janelia.org/license\">http://license.janelia.org/license</a>.</p>"
@@ -1552,6 +1608,11 @@ void MainApp::rsInit()
             S = QGuiApplication::primaryScreen()->geometry();
     rsWin->move( (S.width() - s.width())/2, (S.height() - s.height())/2 );
     rsWin->show();
+    rsWin->raise();
+    rsWin->activateWindow();
+    processEvents();
+    processEvents();
+    processEvents();
 
 // -------------------
 // Initialize app data
@@ -1576,22 +1637,28 @@ void MainApp::rsInit()
 
 void MainApp::rsAuxStep()
 {
-    if( rsWin )
+    if( rsWin ) {
         rsUI->auxBar->setValue( 1 + rsUI->auxBar->value() );
+        processEvents();
+    }
 }
 
 
 void MainApp::rsProbeStep()
 {
-    if( rsWin )
+    if( rsWin ) {
         rsUI->prb0->setValue( 1 + rsUI->prb0->value() );
+        processEvents();
+    }
 }
 
 
 void MainApp::rsStartStep()
 {
-    if( rsWin )
+    if( rsWin ) {
         rsUI->startBar->setValue( 1 + rsUI->startBar->value() );
+        processEvents();
+    }
 }
 
 
@@ -1689,7 +1756,7 @@ void MainApp::runLogErrorToDisk( const QString &e )
         QFile f( QString("%1/%2.errors.txt")
                 .arg( dataDir() )
                 .arg( configCtl->acceptedParams.sns.runName ) );
-        f.open( QIODevice::Append | QIODevice::Text );
+        (void)f.open( QIODevice::Append | QIODevice::Text );
         QTextStream ts( &f );
         ts << e << "\n";
     }

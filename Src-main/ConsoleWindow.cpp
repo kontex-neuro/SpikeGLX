@@ -15,9 +15,11 @@
 /* Public --------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-ConsoleWindow::ConsoleWindow( QWidget *p, Qt::WindowFlags f )
-    :   QMainWindow(p, f), nLines(0), maxLines(2000)
+ConsoleWindow::ConsoleWindow()
+    :   QMainWindow(0), nLines(0), maxLines(2000)
 {
+    setAttribute( Qt::WA_DeleteOnClose, false );
+
     MainApp *app = mainApp();
 
 // Central text
@@ -116,9 +118,7 @@ void ConsoleWindow::saveToFile()
         QFile   f( fn );
 
         if( f.open( QIODevice::WriteOnly | QIODevice::Text ) ) {
-
             QTextStream ts( &f );
-
             ts << textEdit()->toPlainText();
         }
     }
@@ -196,7 +196,7 @@ void ConsoleWindow::saveScreenState() const
 {
     STDSETTINGS( settings, "windowlayout" );
 
-    settings.setValue( "WinLayout_Console/geometry", saveGeometry() );
+    settings.setValue( "WinLayout_Console/geometry", geomSave( this, -6, -27 ) );
     settings.setValue( "WinLayout_Console/windowState", saveState() );
 }
 

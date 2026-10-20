@@ -3,11 +3,7 @@
 
 #include "SGLTypes.h"
 #include "SnsMaps.h"
-#include "IMROTbl.h"
 #include "SimProbes.h"
-
-#include <QMap>
-#include <QSet>
 
 class QSettings;
 class QTableWidget;
@@ -15,6 +11,30 @@ class QTableWidget;
 /* ---------------------------------------------------------------- */
 /* Types ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
+
+struct ERRLVL {
+    QStringList *sl;
+    QString     err;
+    int         userLevel;  // 0=none, 1=err, 2=warn, ...
+    ERRLVL() : sl(0), userLevel(0)                          {}
+    ERRLVL( int userLevel ) : sl(0), userLevel(userLevel)   {}
+    void setSL( QStringList &slVers )           {sl = &slVers;}
+    bool isRemote()                             {return userLevel > 0;}
+    void append( QString msg )                  {if( sl ) sl->append( msg );}
+    void app_put( QString msg, int level = 1 )
+    {
+        append( msg );
+        put( msg, level );
+    }
+    void put( QString msg, int level = 1 )
+    {
+        if( level <= userLevel ) {
+            err += QString("<<%1:").arg( level );
+            err += msg.replace( "\n", ";;" );
+            err += ">>";
+        }
+    }
+};
 
 #define imOBX_SRATE 30000.0
 #define imOBX_NCHN  8
@@ -105,10 +125,8 @@ public:
                     sn;         // detect   {UNSET64=unset}
         int         obsn,       // detect   {-1=unset}
                     type;       // detect   {-1=unset}
-        qint16      slot,       // ini
-                    port,       // ini
-                    dock,       // ini
-                    ip,         // calc     {-1=unset}
+        PAddr       adr;        // ini
+        qint16      ip,         // calc     {-1=unset}
                     prbtech,    // detect   {-1=unset}
                     cal;        // detect   {-1=unset,0=N,1=Y}
         uint8_t     sr_mask,    // detect
@@ -117,10 +135,8 @@ public:
         bool        enab;       // ini
 
         ImProbeDat( int slot, int port, int dock, bool enab )
-        :   slot(slot), port(port),
-            dock(dock), enab(enab)  {init();}
-        ImProbeDat()
-        :   enab(false)             {init();}
+        :   adr(slot, port, dock), enab(enab)   {init();}
+        ImProbeDat() : enab(false)              {init();}
 
         void init()
             {
@@ -144,24 +160,15 @@ public:
             }
 
         bool operator<( const ImProbeDat &rhs ) const
-            {
-                if( slot < rhs.slot )
-                    return true;
-                if( slot > rhs.slot )
-                    return false;
-                if( port < rhs.port )
-                    return true;
-                if( port > rhs.port )
-                    return false;
-                return dock < rhs.dock;
-            }
+            {return adr < rhs.adr;}
 
-        bool isProbe() const    {return port != 9;}
-        bool isOneBox() const   {return port == 9;}
+        bool isProbe() const    {return adr.port != 9;}
+        bool isOneBox() const   {return adr.port == 9;}
+        bool isQuadBase() const {return prbtech == t_tech_qb;}
         bool setProbeType();
         int nHSDocks() const;
         quint64 calSN() const   {return (type == 1200 ? hssn : sn);}
-        bool srDoCheck() const  {return sr_nok >= sr_nshk;}
+        bool srAllOK() const    {return sr_nok >= sr_nshk;}
         int srFirstOK() const;
         int srNextOK( int is ) const;
 
@@ -176,17 +183,14 @@ public:
                     bschw,      // maj.min
                     bscfw;      // maj.min
         int         bsctech;    // T_probe_tech
+        ImSlotVers() : bsctech(-1)  {}
     };
 
     struct ProbeAddr {
-        QSet<quint16>   addr;
-
-        void clear()
-            {addr.clear();}
-        void store( int slot, int port, int dock )
-            {addr.insert( (slot << 8) + (port << 4) + dock );}
-        bool has( int slot, int port, int dock ) const
-            {return addr.contains( (slot << 8) + (port << 4) + dock );}
+        QSet<PAddr> adrs;
+        void clear()                        {adrs.clear();}
+        void store( const PAddr& adr )      {adrs.insert( adr );}
+        bool has( const PAddr& adr ) const  {return adrs.contains( adr );}
     };
 
     // Probes (port != 9) and OneBoxes (port == 9)
@@ -198,7 +202,7 @@ private:
         QVector<int>            iobx2dat;   // sel obxID   -> ImProbeDat
         QVector<int>            slotsUsed;  // used slots
         QMap<int,int>           slot2zIdx;  // slot -> zero-based order idx
-        QMap<int,int>           slot2type;  // slot -> {0=PXI,1=OneBox}
+        QMap<int,int>           slot2type;  // slot -> NPPlatformID_t
         QMap<int,int>           onebx2slot; // Obx ID -> slot
         QMap<quint64,double>    hssn2srate; // hssn -> srate
         QMap<int,double>        obsn2srate; // obsn -> srate
@@ -209,6 +213,7 @@ public:
         QMap<int,ImSlotVers>    slot2Vers;
 
         void init();
+        void uncheckAll();
         int buildEnabIndexTables();
         int buildQualIndexTables();
         bool haveQualCalFiles() const;
@@ -221,7 +226,7 @@ public:
         void getCfgSlots( QVector<CfgSlot> &vCS );
         bool scanCfgSlots( QVector<CfgSlot> &vCS, QString &msg ) const;
 
-        bool mapObxSlots( QStringList &slVers );
+        bool mapObxSlots( ERRLVL &R );
 
         bool isSlotUsed( int slot ) const
             {return slotsUsed.contains( slot );}
@@ -233,7 +238,7 @@ public:
             {slot2type[slot] = bstype;}
 
         int getSlotType( int slot ) const
-            {return slot2type[slot];}
+            {return slot2type.value( slot, 0 );}
 
         bool anySlotPXIType() const;
         bool anySlotUSBType() const;
@@ -242,6 +247,9 @@ public:
         bool isSlotUSBType( int slot ) const;
 
         int getTypedSlots( QVector<int> &vslot, int bstype ) const;
+
+        ImProbeDat& mod_kTblEntry( int k )
+            {return probes[k];}
 
         ImProbeDat& mod_iProbe( int i )
             {return probes[iprb2dat[i]];}
@@ -259,6 +267,8 @@ public:
             {return probes[iobx2dat[isel]];}
 
         int nQualStreamsThisSlot( int slot ) const;
+
+        bool isAnyQuadBase() const;
 
         double get_iProbe_SRate( int i ) const;
         void set_iProbe_SRate( int i, double srate )
@@ -309,6 +319,7 @@ public:
         bool    srAtDetect,
                 psbAtDetect,
                 lowLatency,
+                vigilant,
                 trgRising,
                 isSvyRun,
                 qf_on;
@@ -317,7 +328,8 @@ public:
         :   qf_secsStr( ".5" ), qf_loCutStr( "300" ), qf_hiCutStr( "9000" ),
             calPolicy(0), trgSource(0), svySettleSec(2), svySecPerBnk(35),
             srAtDetect(true), psbAtDetect(true), lowLatency(false),
-            trgRising(true), isSvyRun(false), qf_on(true)   {}
+            vigilant(false), trgRising(true), isSvyRun(false), qf_on(true)
+            {}
 
         void loadSettings( QSettings &S );
         void saveSettings( QSettings &S ) const;
@@ -331,16 +343,20 @@ public:
     // --------------------------
 
     // derived:
-    // stdbyBits
+    // userStdbyBits
+    // imroStdbyBits
     // imCumTypCnt[]
 
     struct PrbEach {
+private:
+        QBitArray       userStdbyBits,
+                        imroStdbyBits;
+public:
         double          srate;
         QString         when,       // last set by user
                         imroFile,
                         stdbyStr;
         IMROTbl         *roTbl;
-        QBitArray       stdbyBits;
         int             imCumTypCnt[imNTypes],
                         svyMaxBnk;  // -1=all
         bool            LEDEnable;
@@ -351,14 +367,15 @@ public:
             svyMaxBnk(-1), LEDEnable(false) {}
         PrbEach( const PrbEach &rhs )
         {
-            srate       = rhs.srate;
-            when        = rhs.when;
-            imroFile    = rhs.imroFile;
-            stdbyStr    = rhs.stdbyStr;
-            stdbyBits   = rhs.stdbyBits;
-            svyMaxBnk   = rhs.svyMaxBnk;
-            LEDEnable   = rhs.LEDEnable;
-            sns         = rhs.sns;
+            userStdbyBits   = rhs.userStdbyBits;
+            imroStdbyBits   = rhs.imroStdbyBits;
+            srate           = rhs.srate;
+            when            = rhs.when;
+            imroFile        = rhs.imroFile;
+            stdbyStr        = rhs.stdbyStr;
+            svyMaxBnk       = rhs.svyMaxBnk;
+            LEDEnable       = rhs.LEDEnable;
+            sns             = rhs.sns;
 
             if( rhs.roTbl ) {
                 roTbl = IMROTbl::alloc( rhs.roTbl->pn );
@@ -372,14 +389,15 @@ public:
         }
         PrbEach& operator=( const PrbEach &rhs )
         {
-            srate       = rhs.srate;
-            when        = rhs.when;
-            imroFile    = rhs.imroFile;
-            stdbyStr    = rhs.stdbyStr;
-            stdbyBits   = rhs.stdbyBits;
-            svyMaxBnk   = rhs.svyMaxBnk;
-            LEDEnable   = rhs.LEDEnable;
-            sns         = rhs.sns;
+            userStdbyBits   = rhs.userStdbyBits;
+            imroStdbyBits   = rhs.imroStdbyBits;
+            srate           = rhs.srate;
+            when            = rhs.when;
+            imroFile        = rhs.imroFile;
+            stdbyStr        = rhs.stdbyStr;
+            svyMaxBnk       = rhs.svyMaxBnk;
+            LEDEnable       = rhs.LEDEnable;
+            sns             = rhs.sns;
 
             if( roTbl ) {
                 delete roTbl;
@@ -401,7 +419,12 @@ public:
         virtual ~PrbEach()  {if( roTbl ) {delete roTbl; roTbl = 0;}}
 
         void deriveChanCounts();
-        bool deriveStdbyBits( QString &err, int nAP, int ip );
+        bool deriveUserStdbyBits( QString &err, int nAP, int ip );
+
+        void clrImroStdbyBits();
+        QSet<int> setImroStdbyBits( uint8_t sr_mask );
+        QBitArray stdbyBits( bool justUser = false ) const;
+        QBitArray saveBits( bool exclBad ) const;
 
         void justAPBits(
             QBitArray       &apBits,
@@ -411,10 +434,10 @@ public:
             QBitArray       &lfBits,
             const QBitArray &saveBits ) const;
 
-        void apSaveBits( QBitArray &apBits ) const;
+        void apSaveBits( QBitArray &apBits, bool exclBad ) const;
         void lfSaveBits( QBitArray &lfBits ) const;
 
-        int apSaveChanCount() const;
+        int apSaveChanCount( bool exclBad ) const;
         int lfSaveChanCount() const;
 
         bool lfIsSaving() const;
@@ -443,14 +466,16 @@ public:
         double          srate;
         QString         when,       // last set by user
                         uiXAStr,
-                        uiAOStr;
+                        uiAOStr,
+                        uiA2DStr;   // thresholds
         int             obCumTypCnt[obNTypes];
         bool            isXD;
         SnsChansObx     sns;
 
         ObxEach()
-        :   range(-10,10), srate(imOBX_SRATE),
-            uiXAStr("0:7"), isXD(true) {}
+        :   range(-10,10), srate(imOBX_SRATE), uiXAStr("0:7"),
+            uiA2DStr("0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25"),
+            isXD(true) {}
 
         void deriveChanCounts();
 
@@ -509,10 +534,10 @@ public:
     // Config
     // ------
 
-    static bool isBSSupported( int slot );
+    static bool isBSSupported4( int slot );
     static void closeAllBS( bool report = true );
     static bool detect(
-        QStringList             &slVers,
+        ERRLVL                  &R,
         QStringList             &slBIST,
         QVector<int>            &vHSpsv,
         QVector<int>            &vHS20,
@@ -523,48 +548,67 @@ public:
         QStringList             &slVers,
         ImProbeTable            &T );
     static bool detect_slots(
-        QStringList             &slVers,
+        ERRLVL                  &R,
         ImProbeTable            &T );
-    static bool detect_slot_type(
-        QStringList             &slVers,
+    static bool detect_slot4_type(
+        ERRLVL                  &R,
         ImProbeTable            &T,
         int                     slot );
-    static bool detect_slot_openBS(
-        QStringList             &slVers,
+    static bool detect_slot4_openBS(
+        ERRLVL                  &R,
         int                     slot );
-    static bool detect_slot_BSFW(
-        QStringList             &slVers,
+    static bool detect_slot4_BSFW(
+        ERRLVL                  &R,
         ImSlotVers              &V,
         int                     slot );
-    static bool detect_slot_BSC_hID(
-        QStringList             &slVers,
+    static bool detect_slot4_BSC_hID(
+        ERRLVL                  &R,
         ImSlotVers              &V,
         int                     slot );
-    static bool detect_slot_BSCFW(
-        QStringList             &slVers,
+    static bool detect_slot4_BSCFW(
+        ERRLVL                  &R,
         ImProbeTable            &T,
         ImSlotVers              &V,
         int                     slot );
-    static void detect_simSlot(
-        QStringList             &slVers,
-        ImProbeTable            &T,
-        int                     slot );
+    static void detect_simSlot( ImSlotVers &V );
     static bool detect_headstages(
-        QStringList             &slVers,
+        ERRLVL                  &R,
         QMap<int,QString>       &qbMap,
         QVector<int>            &vHSpsv,
         QVector<int>            &vHS20,
         ImProbeTable            &T );
+    static bool detect_headstage4(
+        ERRLVL                  &R,
+        QMap<int,QString>       &qbMap,
+        QVector<int>            &vHSpsv,
+        QVector<int>            &vHS20,
+        ImProbeTable            &T,
+        int                     ip );
     static bool detect_probes(
-        QStringList             &slVers,
+        ERRLVL                  &R,
         QStringList             &slBIST,
         const QMap<int,QString> &qbMap,
         const QVector<int>      &vHSpsv,
         ImProbeTable            &T,
         bool                    srCheck,
         bool                    psbCheck );
+    static bool detect_probe4(
+        ERRLVL                  &R,
+        const QVector<int>      &vHSpsv,
+        ImProbeTable            &T,
+        int                     ip );
+    static bool detect_SR4(
+        ERRLVL                  &R,
+        QStringList             &slBIST,
+        ImProbeTable            &T,
+        int                     ip );
+    static bool detect_PSB4(
+        ERRLVL                  &R,
+        QStringList             &slBIST,
+        ImProbeTable            &T,
+        int                     ip );
     static bool detect_simProbe(
-        QStringList             &slVers,
+        ERRLVL                  &R,
         ImProbeTable            &T,
         ImProbeDat              &P );
     static void detect_OneBoxes( ImProbeTable &T );

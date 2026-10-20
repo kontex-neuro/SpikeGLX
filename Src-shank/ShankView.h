@@ -40,15 +40,20 @@ private:
     QMap<ShankMapDesc,uint>     ISM;
     std::vector<SVAnaRgn>       vA;
     std::vector<float>          vG,     // virtual grid
-                                vR;     // active sites
+                                vR,     // active sites
+                                vBlue,  // blue emitter centers
+                                vRed;   // red emitter centers
     std::vector<SColor>         vGclr,  // grid cell visibility
                                 vRclr;  // active colors
     std::vector<int>            col2vis_ev,
                                 col2vis_od;
     std::vector<qint16>         vis_evn,
                                 vis_odd;
-    std::vector<IMRO_Site>      vX;
-    std::vector<IMRO_ROI>       vROI;
+    std::vector<IMRO_Site>      vX,     // excludes
+                                vI;     // includes
+    std::vector<IMRO_ROI>       vROI,
+                                vAct,   // active
+                                vW;     // where
     mutable QMutex              dataMtx;
     float                       shkWid,
                                 hlfWid,
@@ -60,7 +65,9 @@ private:
                                 slidePos,
                                 vBot,
                                 vTop,
-                                sel;
+                                sel,
+                                iBlue,
+                                iRed;
     uint8_t                     sr_mask;
 
 public:
@@ -78,19 +85,26 @@ public:
     int getSel()                {return sel;}
 
     void setImro( const IMROTbl *R, uint8_t sr_mask );
-    void setExcludes( tconstImroSites vX )  {QMutexLocker ml( &dataMtx ); this->vX = vX;}
-    void setROI( tconstImroROIs vR )        {QMutexLocker ml( &dataMtx ); vROI = vR;}
+    void setROI( tconstImroROIs vR, tconstImroSites vX )
+        {QMutexLocker ml( &dataMtx ); vROI = vR; this->vX = vX;}
+    void setActive( tconstImroROIs vA )
+        {QMutexLocker ml( &dataMtx ); vAct = vA;}
+    void setWhere( tconstImroROIs vW, tconstImroSites vI )
+        {QMutexLocker ml( &dataMtx ); this->vW = vW; this->vI = vI;}
 
     void colorPads( const double *val, double rngMax );
     void setAnatomy( const std::vector<SVAnaRgn> &vA )
         {QMutexLocker ml( &dataMtx ); this->vA = vA;}
+    void setEmitters( int blue, int red )
+        {QMutexLocker ml( &dataMtx ); iBlue = blue, iRed = red;}
 
 signals:
     void cursorOver( int ic, bool shift );
     void lbutClicked( int ic, bool shift );
     void lbutReleased();
+    void rbutReleased( QPoint globalPos, int s, int c, int r, bool inMap );
     void gridHover( int s, int r, bool quiet = false );
-    void gridClicked( int s, int c, int r, bool shift );
+    void gridClicked( int s, int c, int r, bool shift, bool ctrl );
 
 public slots:
     void updateNow()    {update();}
@@ -118,8 +132,12 @@ private:
     void drawPads();
     void drawSel();
     void drawBanks();
+    void drawOpto();
     void drawExcludes();
+    void drawIncludes();
     void drawROIs();
+    void drawActives();
+    void drawWheres();
     void drawTri( float l, float t, float w, float h, SColor c );
     void drawRect( float l, float t, float w, float h, SColor c );
     bool evt2Pad( int &s, int &c, int &r, const QMouseEvent *evt );

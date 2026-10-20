@@ -30,7 +30,7 @@ label are actually phase3A. All releases support NI-DAQ based acquisition.
 Summaries of development phases (newest to oldest):
 
 * **API4**: (Main branch) In 2025 Imec introduced API 4.0, which extends
-support to three technologies (tech): {STD=NP1+NP2, OPTO, NXT=NP3}. There
+support to three technologies (tech): {STD=NP1+NP2, OPTO, NP3}. There
 are three corresponding PXI basestation-module techs which will each need
 specific firmware. The SpikeGLX 'Upload Firmware' dialog will help manage
 this. OneBox is considered a STD-tech module. Existing modules and OneBox
@@ -69,9 +69,9 @@ HS and BSC parts are specific to phase3A.
 
 ### Who
 
-SpikeGLX is developed by [Bill Karsh](https://www.janelia.org/people/bill-karsh)
-of the [Tim Harris Lab](https://www.janelia.org/lab/harris-lab-apig) at
-HHMI/Janelia Research Campus.
+SpikeGLX is developed by Bill Karsh and Jennifer Colonell of the Tim Harris lab.
+Initially hosted/funded by HHMI. Currently supported by {NIH, Wellcome Trust}
+grants via {JHU, UCL}.
 
 >*Based on the SpikeGL extracellular data acquisition system originally
 developed by Calin A. Culianu.*
@@ -91,9 +91,9 @@ Requirements differ according to platform:
 ### Help
 
 * Find help videos, docs and tools on the [**SpikeGLX Download Page**](http://billkarsh.github.io/SpikeGLX).
-* Get help from expert users on the [**Neuropixels slack channel**](https://join.slack.com/t/neuropixelsgroup/shared_invite/zt-2zbcrd3dw-nr_Z6iYA8nSEERpLRqAwTA).
+* Get help from expert users on the [**Neuropixels Discord server**](https://discord.gg/jmnneS85CY).
 
->*If there is any problem with the slack channel invitation, email the [administrator](mailto:colonellj@hhmi.org).*
+>*If there is any problem with the Discord invitation, email the [administrator](mailto:colonellj@hhmi.org).*
 
 ### Frequently Asked Questions
 

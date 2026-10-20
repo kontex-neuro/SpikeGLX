@@ -18,7 +18,7 @@
 
 void ImCfgWorker::run()
 {
-    for( int ip = 0, np = vip.size(); ip < np; ++ip ) {
+    for( int ip = 0, np = (int)vip.size(); ip < np; ++ip ) {
 
         const CimCfg::ImProbeDat    &P = T.get_iProbe( vip[ip] );
 
@@ -78,7 +78,7 @@ void ImCfgWorker::run()
         acq->STEPPROBE();
         TSTOPCHECK;
 
-        if( !_mt_selectAPFiltes( P ) )
+        if( !_mt_selectAPFilters( P ) )
             break;
 
         acq->STEPPROBE();
@@ -105,12 +105,11 @@ bool ImCfgWorker::_mt_simProbe( const CimCfg::ImProbeDat &P )
     QString err;
 
     if( !acq->simDat[acq->ip2simdat[P.ip]].init(
-            err, T.simprb.file( P.slot, P.port, P.dock ) ) ) {
+            err, T.simprb.file( P.adr ) ) ) {
 
         shr.seterror(
-            QString("Probe file(slot %1, port %2, dock %3) %4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( err ) );
+            QString("Probe file(%1) %2")
+            .arg( P.adr.tx_spd() ).arg( err ) );
         return false;
     }
 
@@ -123,42 +122,45 @@ bool ImCfgWorker::_mt_simProbe( const CimCfg::ImProbeDat &P )
 
 bool ImCfgWorker::_mt_openProbe( const CimCfg::ImProbeDat &P )
 {
-    NP_ErrorCode    err = np_openProbe( P.slot, P.port, P.dock );
-
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString("IMEC openProbe(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+    if( 0 ) {
     }
+    else {
+        NP_ErrorCode    err = np_openProbe( P.adr.slot, P.adr.port, P.adr.dock );
 
-    for( int itry = 1; itry <= 10; ++itry ) {
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString("IMEC openProbe(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
 
-        err = np_init( P.slot, P.port, P.dock );
+        for( int itry = 1; itry <= 10; ++itry ) {
 
-        if( err == SUCCESS ) {
-            if( itry > 1 ) {
-                Warning() <<
-                QString("Probe %1: init() took %2 tries.")
-                .arg( P.ip ).arg( itry );
+            err = np_init( P.adr.slot, P.adr.port, P.adr.dock );
+
+            if( err == ERROR_SR_CHAIN ) {
+                if( !acq->p.im.prbAll.srAtDetect || !P.srAllOK() )
+                    err = SUCCESS;
             }
-            break;
-        }
-        else if( err == ERROR_SR_CHAIN ) {
-            if( acq->p.im.prbAll.srAtDetect && !P.srDoCheck() )
-                return true;
+
+            if( err == SUCCESS ) {
+                if( itry > 1 ) {
+                    Warning() <<
+                    QString("Probe %1: init() took %2 tries.")
+                    .arg( P.ip ).arg( itry );
+                }
+                break;
+            }
+
+            QThread::msleep( 100 );
         }
 
-        QThread::msleep( 100 );
-    }
-
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString("IMEC init(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString("IMEC init(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -208,14 +210,13 @@ warn:
 
     NP_ErrorCode    err;
 
-    err = np_setADCCalibration( P.slot, P.port, STR2CHR( path ) );
+    err = np_setADCCalibration( P.adr.slot, P.adr.port, STR2CHR( path ) );
 
     if( err != SUCCESS ) {
         shr.seterror(
             QString(
-            "IMEC setADCCalibration(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
+            "IMEC setADCCalibration(%1)%2")
+            .arg( P.adr.tx_sp() ).arg( acq->makeErrorString( err ) ) );
         return false;
     }
 
@@ -264,17 +265,21 @@ warn:
 
     path.replace( "/", "\\" );
 
-    NP_ErrorCode    err;
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err;
 
-    err = np_setGainCalibration( P.slot, P.port, P.dock, STR2CHR( path ) );
+        err = np_setGainCalibration(
+                P.adr.slot, P.adr.port, P.adr.dock, STR2CHR( path ) );
 
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString(
-            "IMEC setGainCalibration(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString(
+                "IMEC setGainCalibration(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -283,7 +288,7 @@ warn:
 
 bool ImCfgWorker::_mt_calibrateOpto( const CimCfg::ImProbeDat &P )
 {
-    if( acq->p.im.prbj[P.ip].roTbl->probeTech() != t_tech_opto )
+    if( acq->p.im.prbj[P.ip].roTbl->probeTech() != t_tech_opto_p1 )
         return true;
 
     if( acq->p.im.prbAll.calPolicy == 2 ) {
@@ -324,14 +329,14 @@ warn:
 
     NP_ErrorCode    err;
 
-    err = np_setOpticalCalibration( P.slot, P.port, P.dock, STR2CHR( path ) );
+    err = np_setOpticalCalibration(
+            P.adr.slot, P.adr.port, P.adr.dock, STR2CHR( path ) );
 
     if( err != SUCCESS ) {
         shr.seterror(
             QString(
-            "IMEC setOpticalCalibration(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
+            "IMEC setOpticalCalibration(%1)%2")
+            .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
         return false;
     }
 
@@ -341,16 +346,19 @@ warn:
 
 bool ImCfgWorker::_mt_setLEDs( const CimCfg::ImProbeDat &P )
 {
-    NP_ErrorCode    err;
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err;
 
-    err = np_setHSLed( P.slot, P.port, acq->p.im.prbj[P.ip].LEDEnable );
+        err = np_setHSLed( P.adr.slot, P.adr.port, acq->p.im.prbj[P.ip].LEDEnable );
 
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString("IMEC setHSLed(slot %1, port %2)%3")
-            .arg( P.slot ).arg( P.port )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString("IMEC setHSLed(%1)%2")
+                .arg( P.adr.tx_sp() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -359,16 +367,18 @@ bool ImCfgWorker::_mt_setLEDs( const CimCfg::ImProbeDat &P )
 
 bool ImCfgWorker::_mt_selectElectrodes( const CimCfg::ImProbeDat &P )
 {
-    NP_ErrorCode    err = NP_ErrorCode(acq->p.im.prbj[P.ip].roTbl->
-                            selectSites( P.slot, P.port, P.dock, false, true ));
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err = NP_ErrorCode(acq->p.im.prbj[P.ip].roTbl->
+                                selectSites4( P.adr, 0 ));
 
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString(
-            "IMEC selectSites(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString("IMEC selectSites4(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -377,16 +387,19 @@ bool ImCfgWorker::_mt_selectElectrodes( const CimCfg::ImProbeDat &P )
 
 bool ImCfgWorker::_mt_selectReferences( const CimCfg::ImProbeDat &P )
 {
-    NP_ErrorCode    err = NP_ErrorCode(acq->p.im.prbj[P.ip].roTbl->
-                            selectRefs( P.slot, P.port, P.dock ));
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err = NP_ErrorCode(acq->p.im.prbj[P.ip].roTbl->
+                                selectRefs4( P.adr ));
 
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString(
-            "IMEC selectRefs(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString(
+                "IMEC selectRefs4(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -395,33 +408,39 @@ bool ImCfgWorker::_mt_selectReferences( const CimCfg::ImProbeDat &P )
 
 bool ImCfgWorker::_mt_selectGains( const CimCfg::ImProbeDat &P )
 {
-    NP_ErrorCode    err = NP_ErrorCode(acq->p.im.prbj[P.ip].roTbl->
-                            selectGains( P.slot, P.port, P.dock ));
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err = NP_ErrorCode(acq->p.im.prbj[P.ip].roTbl->
+                                selectGains4( P.adr ));
 
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString("IMEC selectGains(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString("IMEC selectGains4(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
 }
 
 
-bool ImCfgWorker::_mt_selectAPFiltes( const CimCfg::ImProbeDat &P )
+bool ImCfgWorker::_mt_selectAPFilters( const CimCfg::ImProbeDat &P )
 {
-    NP_ErrorCode    err = NP_ErrorCode(acq->p.im.prbj[P.ip].roTbl->
-                            selectAPFlts( P.slot, P.port, P.dock ));
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err = NP_ErrorCode(acq->p.im.prbj[P.ip].roTbl->
+                                selectAPFlts4( P.adr ));
 
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString(
-            "IMEC selectAPFlts(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString(
+                "IMEC selectAPFlts4(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -434,21 +453,25 @@ bool ImCfgWorker::_mt_setStandby( const CimCfg::ImProbeDat &P )
 // Turn ALL channels on or off according to stdbyBits
 // --------------------------------------------------
 
-    int nC = acq->p.im.prbj[P.ip].roTbl->nAP();
+    const QBitArray&    bits = acq->p.im.prbj[P.ip].stdbyBits();
+    int                 nC   = acq->p.im.prbj[P.ip].roTbl->nAP();
 
-    for( int ic = 0; ic < nC; ++ic ) {
+    if( 0 ) {
+    }
+    else {
+        for( int ic = 0; ic < nC; ++ic ) {
 
-        NP_ErrorCode    err;
+            NP_ErrorCode    err;
 
-        err = np_setStdb( P.slot, P.port, P.dock, ic,
-                acq->p.im.prbj[P.ip].stdbyBits.testBit( ic ) );
+            err = np_setStdb( P.adr.slot, P.adr.port, P.adr.dock, ic,
+                    bits.testBit( ic ) );
 
-        if( err != SUCCESS ) {
-            shr.seterror(
-                QString("IMEC setStdb(slot %1, port %2, dock %3)%4")
-                .arg( P.slot ).arg( P.port ).arg( P.dock )
-                .arg( acq->makeErrorString( err ) ) );
-            return false;
+            if( err != SUCCESS ) {
+                shr.seterror(
+                    QString("IMEC setStdb(%1)%2")
+                    .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+                return false;
+            }
         }
     }
 
@@ -458,32 +481,37 @@ bool ImCfgWorker::_mt_setStandby( const CimCfg::ImProbeDat &P )
 
 bool ImCfgWorker::_mt_writeProbe( const CimCfg::ImProbeDat &P )
 {
-    NP_ErrorCode    err;
-    bool            check = !acq->p.im.prbAll.srAtDetect || P.srDoCheck();
+    bool    check = acq->p.im.prbAll.srAtDetect && P.srAllOK();
 
-    for( int itry = 1; itry <= 10; ++itry ) {
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err;
 
-        err = np_writeProbeConfiguration( P.slot, P.port, P.dock, check );
+        for( int itry = 1; itry <= 10; ++itry ) {
 
-        if( err == SUCCESS ) {
-            if( itry > 1 ) {
-                Warning() <<
-                QString("Probe %1: writeConfig() took %2 tries.")
-                .arg( P.ip ).arg( itry );
+            err = np_writeProbeConfiguration(
+                    P.adr.slot, P.adr.port, P.adr.dock, check );
+
+            if( err == SUCCESS ) {
+                if( itry > 1 ) {
+                    Warning() <<
+                    QString("Probe %1: writeConfig() took %2 tries.")
+                    .arg( P.ip ).arg( itry );
+                }
+                break;
             }
-            break;
+
+            QThread::msleep( 100 );
         }
 
-        QThread::msleep( 100 );
-    }
-
-    if( err != SUCCESS ) {
-        shr.seterror(
-            QString(
-            "IMEC writeProbeConfiguration(slot %1, port %2, dock %3)%4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock )
-            .arg( acq->makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            shr.seterror(
+                QString(
+                "IMEC writeProbeConfiguration(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( acq->makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -537,8 +565,8 @@ bool CimAcqImec::_mt_configProbes( const CimCfg::ImProbeTable &T )
 
     for( int ip = 0; ip < np; ++ip ) {
         const CimCfg::ImProbeDat    &P = T.get_iProbe( ip );
-        if( T.simprb.isSimProbe( P.slot, P.port, P.dock ) ) {
-            int isim = simDat.size();
+        if( T.simprb.isSimProbe( P.adr ) ) {
+            int isim = (int)simDat.size();
             simDat.resize( isim + 1 );
             ip2simdat[ip] = isim;
         }
@@ -558,10 +586,10 @@ bool CimAcqImec::_mt_configProbes( const CimCfg::ImProbeTable &T )
 //@OBX Rules preventing concurrent config of OneBox ports
 //@OBX and both docks of 2.0 HS. Workaround until imec fixes.
 
-        if( T.isSlotUSBType( P.slot ) ) {
+        if( T.isSlotUSBType( P.adr.slot ) ) {
 #if 0
 // All probes on a GIVEN OneBox (slot) in same thread
-            int pslot = P.slot;
+            int pslot = P.adr.slot;
 
             while( ip < np ) {
 
@@ -576,20 +604,21 @@ bool CimAcqImec::_mt_configProbes( const CimCfg::ImProbeTable &T )
                 vip.push_back( ip++ );
 #endif
         }
-        else if( P.dock == 1 && ip < np ) {
-
-            const CimCfg::ImProbeDat    &Q = T.get_iProbe( ip );
+        else if( P.adr.dock == 1 && ip < np ) {
 
             // Both 2.0 docks in same thread
 
-            if( Q.dock == 2 && Q.port == P.port && Q.slot == P.slot )
+            PAddr   A = P.adr;  // prev with dock == 1
+            A.dock = 2;         // putative next
+
+            if( T.get_iProbe( ip ).adr == A )
                 vip.push_back( ip++ );
         }
 
         cfgThd.push_back( new ImCfgThread( this, T, vip, cfgShr ) );
     }
 
-    for( int nThd = cfgThd.size(), iThd = nThd - 1; iThd >= 0; --iThd ) {
+    for( int nThd = (int)cfgThd.size(), iThd = nThd - 1; iThd >= 0; --iThd ) {
         ImCfgThread *T = cfgThd[iThd];
         if( T ) {
             if( T->thread->isRunning() )

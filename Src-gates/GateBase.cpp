@@ -221,13 +221,13 @@ samples_loop_again:;
 
             double  srcTAbs = vS[0].tAbs;
 
-            for( int is = vS.size() - 1; is > 0; --is ) {
+            for( int is = (int)vS.size() - 1; is > 0; --is ) {
 
                 SyncStream  &dst = vS[is];
 
                 if( dst.js == jsIM ) {
                     const CimCfg::ImProbeDat    &P = T.get_iProbe( dst.ip );
-                    if( T.simprb.isSimProbe( P.slot, P.port, P.dock ) )
+                    if( T.simprb.isSimProbe( P.adr ) )
                         dst.bySync = true;
                 }
 

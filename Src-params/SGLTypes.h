@@ -4,17 +4,14 @@
 #include <qglobal.h>
 #include <limits>
 #include <vector>
-#include <cstdint>
 
 /* ---------------------------------------------------------------- */
 /* Types ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-constexpr static auto UNSET64 = std::numeric_limits<std::uint64_t>::max();
-
+#define UNSET64 std::numeric_limits<qint64>::max()
 
 typedef std::vector<qint16> vec_i16;
-
 
 struct VRange {
     double  rmin,

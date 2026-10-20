@@ -10,8 +10,9 @@
 #include "Util.h"
 #include "MainApp.h"
 
+#include <QProcess>
 #include <QThread>
-#include <QOpenGLContext>
+#include <QThreadPool>
 
 /* ---------------------------------------------------------------- */
 /* Includes single OS --------------------------------------------- */
@@ -22,13 +23,19 @@
     #include <windows.h>
     #include <GL/gl.h>
     #include <timeapi.h>
+#ifdef DO_TRACE
+    #include "C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\shared\TraceLoggingProvider.h"
+#endif
 #elif defined(Q_OS_LINUX)
     #include <GL/gl.h>
     #include <GL/glx.h>
     #include <X11/Xlib.h>
+    #include <algorithm>
+    #include <fstream>
     #include <sys/mman.h>
     #include <sys/types.h>
     #include <sys/stat.h>
+    #include <sys/statvfs.h>
     #include <sys/sysinfo.h>
     #include <errno.h>
     #include <sched.h>
@@ -81,6 +88,127 @@ static struct Init_getTime {
 namespace Util {
 
 /* ---------------------------------------------------------------- */
+/* ETW TRACE ------------------------------------------------------ */
+/* ---------------------------------------------------------------- */
+
+// Using PowerShell generation command:
+// [System.Diagnostics.Tracing.EventSource]::new("SpikeGLX").Guid
+// GUID: 16c3fd1c-2369-5c5a-b448-7ffb69200320
+
+#ifdef DO_TRACE
+
+TRACELOGGING_DEFINE_PROVIDER(
+    g_hProvider,
+    "SpikeGLX",
+    (0x16c3fd1c, 0x2369, 0x5c5a, 0xb4, 0x48, 0x7f, 0xfb, 0x69, 0x20, 0x03, 0x20));
+
+void etwRegister()
+{
+    TraceLoggingRegister( g_hProvider );
+}
+#else
+void etwRegister()
+{
+}
+#endif
+
+#ifdef DO_TRACE
+void etwUnregister()
+{
+    TraceLoggingUnregister( g_hProvider );
+}
+#else
+void etwUnregister()
+{
+}
+#endif
+
+[[maybe_unused]]
+static bool etwRunning = false;
+
+#ifdef DO_TRACE
+void etwStartRecording()
+{
+    etwRunning = true;
+
+    QThreadPool::globalInstance()->start(QRunnable::create([]()
+    {
+        QStringList cmd;
+        cmd << "/run" << "/tn" << "sglxStartLog";
+        QProcess::execute( "schtasks.exe", cmd );
+    }));
+}
+#else
+void etwStartRecording()
+{
+}
+#endif
+
+
+#ifdef DO_TRACE
+void etwStopRecording( int msMargin )
+{
+    static QMutex   stopMtx;
+    stopMtx.lock();
+
+    if( etwRunning ) {
+
+        etwRunning = false;
+
+        QThreadPool::globalInstance()->start(QRunnable::create([msMargin]()
+        {
+            if( msMargin > 0 )
+                QThread::msleep( msMargin );
+            QStringList cmd;
+            cmd << "/run" << "/tn" << "sglxStopLog";
+            QProcess::execute( "schtasks.exe", cmd );
+        }));
+    }
+
+    stopMtx.unlock();
+}
+#else
+void etwStopRecording()
+{
+}
+#endif
+
+
+Logt::Logt() : stream(&str, QIODevice::WriteOnly)
+{
+}
+
+
+#ifdef DO_TRACE
+Logt::~Logt()
+{
+    static QMutex logMtx;
+    logMtx.lock();
+
+    QString msg =
+        QString("[Thd %1 CPU %2 %3] %4")
+            .arg( quint64(QThread::currentThreadId()) )
+            .arg( getCurProcessorIdx() )
+            .arg( dateTime2Str(
+                    QDateTime::currentDateTime(),
+                    "M/dd/yy hh:mm:ss.zzz" ) )
+            .arg( str );
+
+    TraceLoggingWrite(
+        g_hProvider,
+        "SpikeGLX",
+        TraceLoggingString( STR2CHR(msg), "Msg" ) );
+
+    qDebug( STR2CHR(msg) );
+    logMtx.unlock();
+}
+#else
+Logt::~Logt()
+{
+}
+#endif
+
+/* ---------------------------------------------------------------- */
 /* Resources ------------------------------------------------------ */
 /* ---------------------------------------------------------------- */
 
@@ -89,6 +217,13 @@ namespace Util {
 QString osPath()
 {
     return QString::fromUtf8( qgetenv( "windir" ) ).replace( "\\", "/" );
+}
+
+#elif defined(Q_OS_LINUX)
+
+QString osPath()
+{
+    return "/etc";
 }
 
 #else
@@ -122,7 +257,68 @@ quint64 availableDiskSpace( int iDataDir )
     return 0;
 }
 
-#elif defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+#elif defined(Q_OS_LINUX)
+
+// Helper to check if we are running inside WSL
+//
+bool isWSL()
+{
+    std::ifstream   file( "/proc/version" );
+    std::string     line;
+
+    if( std::getline( file, line ) ) {
+
+        // Look for "microsoft" or "wsl" (case insensitive usually, but lower here)
+        // Modern WSL2 kernels often contain "microsoft-standard-WSL2"
+
+        std::transform( line.begin(), line.end(), line.begin(), ::tolower );
+
+        if( line.find( "microsoft" ) != std::string::npos ||
+            line.find( "wsl" ) != std::string::npos ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+quint64 availableDiskSpace( int iDataDir )
+{
+// Get standard path (e.g., /home/Bill/Data)
+    std::string localPath = mainApp()->dataDir( iDataDir ).toStdString();
+
+    struct statvfs  statLocal;
+    quint64         localAvail = 0;
+
+    if( statvfs( localPath.c_str(), &statLocal ) == 0 )
+        localAvail = quint64(statLocal.f_bavail) * quint64(statLocal.f_frsize);
+    else {
+        // Fallback if path doesn't exist
+        return quint64(4096) * 1024 * 1024;
+    }
+
+// If we are in WSL, we MUST also check the physical host (C: drive)
+// because the virtual disk might report 1TB free when physical disk is full.
+
+    if( isWSL() ) {
+
+        // Check /mnt/c which maps to Windows system drive
+
+        struct statvfs  statHost;
+
+        if( statvfs( "/mnt/c", &statHost ) == 0 ) {
+
+            quint64 hostAvail = quint64(statHost.f_bavail) * quint64(statHost.f_frsize);
+
+            if( hostAvail < localAvail )
+                return hostAvail;
+        }
+    }
+
+    return localAvail;
+}
+
+#elif defined(Q_OS_MACOS)
 
 quint64 availableDiskSpace( int iDataDir )
 {
@@ -352,96 +548,6 @@ bool hasOpenGLExtension( const char *ext_name )
 }
 
 /* ---------------------------------------------------------------- */
-/* setOpenGLVSyncMode --------------------------------------------- */
-/* ---------------------------------------------------------------- */
-
-#ifdef Q_OS_WIN
-
-typedef BOOL (APIENTRY *wglswapfn_t)( int );
-
-void setOpenGLVSyncMode( bool onoff )
-{
-    static Qt::HANDLE   lastThread = 0;    // limit report verbosity
-
-    Qt::HANDLE  thread = QThread::currentThreadId();
-
-    wglswapfn_t wglSwapIntervalEXT =
-                (wglswapfn_t)QOpenGLContext::currentContext()
-                ->getProcAddress( "wglSwapIntervalEXT" );
-
-    if( wglSwapIntervalEXT ) {
-
-        wglSwapIntervalEXT( (onoff ? 1 : 0) );
-
-        if( thread != lastThread ) {
-            Log()
-                << "OpenGL VSync mode "
-                << (onoff ? "enabled" : "disabled")
-                << " using wglSwapIntervalEXT().";
-            lastThread = thread;
-        }
-    }
-    else if( thread != lastThread ) {
-        Warning()
-            << "OpenGL VSync mode could not be set"
-            " because wglSwapIntervalEXT function not found.";
-        lastThread = thread;
-    }
-}
-
-#elif defined(Q_OS_LINUX)
-
-typedef int (*swap_t)( int );
-
-void setOpenGLVSyncMode( bool onoff )
-{
-    static Qt::HANDLE   lastThread = 0;    // limit report verbosity
-
-    Qt::HANDLE  thread = QThread::currentThreadId();
-
-    if( hasOpenGLExtension( "GLX_SGI_swap_control" ) ) {
-
-        if( thread != lastThread ) {
-            Log()
-                << "Found GLX_SGI_swap_control extension, turning "
-                "OpenGL VSync mode "
-                << (onoff ? "on" : "off")
-                << ".";
-            thread = lastThread;
-        }
-
-        swap_t  fun = (swap_t)glXGetProcAddressARB(
-                        (const GLubyte*)"glXSwapIntervalSGI" );
-
-        if( fun )
-            fun( onoff ? 1 : 0 );
-        else if( thread != lastThread ) {
-            Warning() <<  "Error: glXSwapIntervalSGI function not found.";
-            thread = lastThread;
-        }
-    }
-    else if( thread != lastThread ) {
-        Warning()
-            << "OpenGL VSync mode could not be set"
-            " because GLX_SGI_swap_control function not found.";
-        thread = lastThread;
-    }
-}
-
-#elif defined(Q_OS_MACOS)
-
-void setOpenGLVSyncMode( bool onoff )
-{
-    Q_UNUSED( onoff );
-}
-
-#else /* !Q_OS_WIN && !Q_OS_LINUX && !Q_OS_MACOS */
-
-#warning Warning: setOpenGLVSyncMode() not implemented on this platform!
-
-#endif
-
-/* ---------------------------------------------------------------- */
 /* isWindows7OrLater ---------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
@@ -541,6 +647,31 @@ void setHighPriority( bool on )
 #endif
 
 /* ---------------------------------------------------------------- */
+/* setStayAwake --------------------------------------------------- */
+/* ---------------------------------------------------------------- */
+
+#ifdef Q_OS_WIN
+
+void setStayAwake( bool on )
+{
+    quint32 state = ES_CONTINUOUS;
+
+    if( on )
+        state |= ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED;
+
+    SetThreadExecutionState( state );
+}
+
+#else
+
+void setStayAwake( bool on )
+{
+    Q_UNUSED( on )
+}
+
+#endif
+
+/* ---------------------------------------------------------------- */
 /* setPreciseTiming ----------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
@@ -584,6 +715,13 @@ int getCurProcessorIdx()
     return GetCurrentProcessorNumber();
 }
 
+#elif defined(Q_OS_LINUX)
+
+int getCurProcessorIdx()
+{
+    return sched_getcpu();
+}
+
 #else
 
 int getCurProcessorIdx()
@@ -594,11 +732,16 @@ int getCurProcessorIdx()
 #endif
 
 /* ---------------------------------------------------------------- */
-/* pCoreAffinityMask ---------------------------------------------- */
+/* coreAffinityMask ----------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
 #ifdef Q_OS_WIN
 
+// Build mask for:
+// - nTop=1: P-cores
+// - nTop=2: P+E
+// - Return 0 if any of {nTop != {1,2}, not hybrid, error}.
+//
 // Notes:
 // - Query key RelationProcessorCore defines union member Processor,
 // which is type _PROCESSOR_RELATIONSHIP.
@@ -607,20 +750,60 @@ int getCurProcessorIdx()
 // member as of Qt 6.9.1, but we can see from microsoft pages that
 // EfficiencyClass maps to Reserved[0].
 // - Higher values of EfficiencyClass -> more power/less efficient.
-// - There can be multiple classes and we want highest value ones.
-// - So first pass assesses range of class values.
-// - Second pass builds mask.
+// - There can be up to two classes {0, 1}.
+// - If this is a hybrid, P- & E-cores share level-3 cache, but LPE do not.
 //
-quint64 pCoreAffinityMask()
+quint64 coreAffinityMask( int nTop )
 {
-// Fetch processor data
+    if( nTop < 1 || nTop > 2 )
+        return 0;
+
+    quint64 mL3Cache = 0, mP = 0;
+
+// Get group mask for level-3 cache: only P- and E-cores share that
 
     DWORD   len = 0;
 
     GetLogicalProcessorInformationEx(
-        RelationProcessorCore, NULL, &len );
+        RelationCache, NULL, &len );
 
     std::vector<BYTE>   buffer( len );
+
+    if( !len ||
+        !GetLogicalProcessorInformationEx(
+            RelationCache,
+            reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(
+                buffer.data()),
+            &len) ) {
+
+        Warning() << "Failed to query cache info.";
+        return 0;
+    }
+
+    auto    ptr = buffer.data();
+
+    while( ptr < buffer.data() + len ) {
+
+        auto info =
+        reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(ptr);
+
+        if( info->Relationship == RelationCache &&
+            info->Cache.Level == 3 ) {
+            // Store the mask of all logical processors sharing this L3 cache
+            mL3Cache |= info->Cache.GroupMask.Mask;
+        }
+
+        ptr += info->Size;
+    }
+
+// Fetch processor data: build 3 masks
+
+    len = 0;
+
+    GetLogicalProcessorInformationEx(
+        RelationProcessorCore, NULL, &len );
+
+    buffer.resize( len );
 
     if( !len ||
         !GetLogicalProcessorInformationEx(
@@ -633,10 +816,7 @@ quint64 pCoreAffinityMask()
         return 0;
     }
 
-// First pas: get range of classes
-
-    auto    ptr = buffer.data();
-    int     cmin = 99, cmax = 0;
+    ptr = buffer.data();
 
     while( ptr < buffer.data() + len ) {
 
@@ -647,47 +827,28 @@ quint64 pCoreAffinityMask()
 
             auto &core  = info->Processor;
             int  ceff   = core.Reserved[0];
-            cmin = qMin( ceff, cmin );
-            cmax = qMax( ceff, cmax );
+
+            if( ceff == 1 )
+                mP |= core.GroupMask[0].Mask;
         }
 
         ptr += info->Size;
     }
 
-// Second pass: build cmax mask
-
-    if( cmin == cmax )
+    if( !mP )
         return 0;
 
-    DWORD_PTR   mask = 0;
+    if( nTop == 1 )
+        return mP;
 
-    ptr = buffer.data();
-
-    while( ptr < buffer.data() + len ) {
-
-        auto info =
-        reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(ptr);
-
-        if( info->Relationship == RelationProcessorCore ) {
-
-            auto &core = info->Processor;
-
-            if( core.Reserved[0] == cmax ) {
-                // core.GroupMask[0].Mask = logical cores for this proc
-                mask |= core.GroupMask[0].Mask;
-            }
-        }
-
-        ptr += info->Size;
-    }
-
-    return mask;
+    return mL3Cache;
 }
 
 #else
 
-quint64 pCoreAffinityMask()
+quint64 coreAffinityMask( int nTop )
 {
+    Q_UNUSED( nTop )
     return 0;
 }
 
@@ -699,15 +860,15 @@ quint64 pCoreAffinityMask()
 
 #ifdef Q_OS_WIN
 
-// Set which cores to run on, or zero for all available.
+// Set which logical threads to run on, or zero for all available.
 //
 // Notes:
 // GetProcessAffinityMask returns 0xF for a single CPU system
 // having 2 cores/4 threads. Therefore, the mask bits refer to
-// threads (virtual/logical "cores").
+// threads.
 //
-// setProcessAffinityMask( 0 ) has no effect.
-// setProcessAffinityMask( 0xFF ) on a 4 thread system is an error:
+// SetProcessAffinityMask( 0 ) has no effect.
+// SetProcessAffinityMask( 0xFF ) on a 4 thread system is an error:
 // the mask bits must be a subset of the system mask bits returned
 // by GetProcessAffinityMask.
 //
@@ -798,51 +959,6 @@ quint64 setCurrentThreadAffinityMask( quint64 )
 #endif
 
 /* ---------------------------------------------------------------- */
-/* getRAMBytes32BitApp -------------------------------------------- */
-/* ---------------------------------------------------------------- */
-
-#ifdef Q_OS_WIN
-
-// Installed RAM as seen by 32-bit application.
-//
-// <http://putridparrot.com/blog/memory-limits-for-a-32-bit-net-application/>
-//
-double getRAMBytes32BitApp()
-{
-    double          G;
-    MEMORYSTATUSEX  M;
-
-    ZeroMemory( &M, sizeof(MEMORYSTATUSEX) );
-    M.dwLength = sizeof(MEMORYSTATUSEX);
-
-    if( GlobalMemoryStatusEx( &M ) ) {
-
-        G = double(M.ullTotalVirtual) / (1024.0 * 1024.0 * 1024.0);
-
-        if( G < 2.5 )
-            G = 1.2;    // 32-bit OS: effective max
-        else
-            G = 2.8;    // 64-bit OS: effective max
-    }
-    else {
-        Warning() << "getRAMBytes32BitApp did not succeed.";
-        G = 1.2;
-    }
-
-    return G * 1024.0 * 1024.0 * 1024.0;
-}
-
-#else /* !Q_OS_WIN */
-
-double getRAMBytes32BitApp()
-{
-    Warning() << "getRAMBytes32BitApp not implemented.";
-    return 0.0;
-}
-
-#endif
-
-/* ---------------------------------------------------------------- */
 /* getRAMBytes64BitApp -------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
@@ -864,7 +980,48 @@ double getRAMBytes64BitApp()
     return 4.0 * 1024.0 * 1024.0 * 1024.0;
 }
 
-#else /* !Q_OS_WIN */
+#elif defined(Q_OS_LINUX)
+
+double getRAMBytes64BitApp()
+{
+// Method 1: Try reading /proc/meminfo (Recommended)
+// This is the most accurate way to get "Available" memory on Linux kernels 3.14+
+// It accounts for cache that can be reclaimed, similar to Windows behavior.
+
+    std::ifstream   file( "/proc/meminfo" );
+
+    if( file.is_open() ) {
+
+        std::string token;
+
+        while( file >> token ) {
+
+            if( token == "MemAvailable:" ) {
+                quint64 memAvailableKb;
+                if( file >> memAvailableKb ) {
+                    // /proc/meminfo reports in kB, convert to bytes
+                    return memAvailableKb * 1024.0;
+                }
+            }
+        }
+
+        file.close();
+    }
+
+// Method 2: Fallback to sysinfo()
+// Used if /proc/meminfo fails or MemAvailable isn't present (very old kernels).
+// Note: 'freeram' is strictly unused memory and does not count reclaimable cache,
+// so this number will likely be lower than Method 1.
+
+    struct sysinfo  info;
+    if( sysinfo(&info) == 0 )
+        return double(info.freeram) * double(info.mem_unit);
+
+    Warning() << "getRAMBytes64BitApp did not succeed.";
+    return 4.0 * 1024.0 * 1024.0 * 1024.0;
+}
+
+#else
 
 double getRAMBytes64BitApp()
 {

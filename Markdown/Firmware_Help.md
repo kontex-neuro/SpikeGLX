@@ -1,5 +1,17 @@
 ## Updating Imec PXIe Firmware
 
+**Topics:**
+
+* [OneBoxes](#oneboxes)
+* [Dual Boot Images](#dual-boot-images)
+* [Power Cycling](#power-cycling)
+* [Update Procedure](#update-procedure)
+* [Corruption](#corruption)
+* [Recovery](#recovery)
+* [Secret Button](#secret-button)
+
+--------
+
 ### OneBoxes
 
 There is a device driver for OneBox, but you do not need to manually
@@ -25,7 +37,7 @@ down the PC in order to shut down the chassis.
 ### Update Procedure
 
 1. Select which PXIe slot you want to update. The dialog shows you that
-modules tech {std, opto, nxt} and the current and required firmware version
+modules tech {std, opto, np3} and the current and required firmware version
 numbers. The updater will automatically select the correct firmware tech
 and version.
 

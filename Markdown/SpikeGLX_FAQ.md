@@ -7,8 +7,11 @@
 * [Side by Side Versions](#side-by-side-versions)
 * [Running Two Copies of SpikeGLX](#running-two-copies-of-spikeglx)
 * [Data Integrity](#data-integrity)
+    + [Graceful Shutdown](#graceful-shutdown)
+    + [Crash](#crash)
 * [Gauging System Health](#gauging-system-health)
 * [How to Report Bugs](#how-to-report-bugs)
+* [Memory Leak](#memory-leak)
 * [Graphics Problems](#graphics-problems)
     + [Fuzzy Text](#fuzzy-text)
     + [Black Graphics](#black-graphics)
@@ -231,6 +234,21 @@ window.
 
 --------
 
+## Memory Leak
+
+Many users reported memory leaks, especially when using Nvidia cards after
+updating to Windows 11 version 24H2 in late 2024 and early 2025. Windows
+updates KB5058499 and KB5060999 should have fixed this issue.
+
+Separately, Nvidia acknowledged a potential memory leak when using NVENC
+hardware encoding. They provided a fix in GeForce driver 581.29, released on
+September 10, 2025.
+
+We experienced this issue ourselves and repaired by getting the latest
+Nvidia drivers.
+
+--------
+
 ## Graphics Problems
 
 ### Fuzzy Text
@@ -269,15 +287,17 @@ card.
 
 "Why do the Graph window panels appear to flash or flicker?"
 
-Windows may be using your computer's built-in graphics instead of your
-higher performance graphics card. Follow these steps:
+This is usually due to older slow graphics hardware...
 
-1. Type "Graphics settings" into the search box of the Windows Taskbar.
-2. Select `Desktop app` and below that click `Browse`.
-3. Navigate to and select SpikeGLX.exe.
-4. SpikeGLX now appears below the `Browse` button; click on it.
-5. Click `Options`; select the `High performance` option and `Save`.
-6. Restart SpikeGLX.
+Optimal display settings are discussed [here](UserManual.html#graphics-settings) in
+the User Manual. Follow those guidelines first, which are oriented toward optimizing
+DAQ performance.
+
+If flicker persists, try updating your graphics drivers, and if that still doesn't
+help, you can try changing the `Graphics Control Panel` setting to use the separate
+dGPU card for SpikeGLX. Core-i7, Core-i9 and Xeon are perfectly fine using a dGPU.
+Core-Ultra has longer latency, so in this case, be mindful that using the dGPU isn't
+dragging down your DAQ performance.
 
 --------
 

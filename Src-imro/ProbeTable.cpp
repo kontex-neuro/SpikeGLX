@@ -7,12 +7,11 @@
 #include <QJsonObject>
 #include <QSettings>
 
-#define FTAB    "C:/Users/labadmin/Desktop/ProbeTable/2025_02_20_Probe_feature_table_tab.txt"
-#define FINI    "C:/Users/labadmin/Desktop/ProbeTable/probe_features.ini"
-#define FSRT    "C:/Users/labadmin/Desktop/ProbeTable/probe_features_srt.ini"
-#define FJ2I    "C:/Users/labadmin/Desktop/ProbeTable/probe_features_j2i.ini"
-#define FJSN    "C:/Users/labadmin/Desktop/ProbeTable/probe_features.json"
-#define VERS    "1.4"
+#define FTAB    "C:/Users/billk/Desktop/DT-4b/ProbeTable/2026_05_25_Probe_feature_table_tab.txt"
+#define FINI    "C:/Users/billk/Desktop/DT-4b/ProbeTable/probe_features.ini"
+#define FJ2I    "C:/Users/billk/Desktop/DT-4b/ProbeTable/probe_features_j2i.ini"
+#define FJSN    "C:/Users/billk/Desktop/DT-4b/ProbeTable/probe_features.json"
+#define VERS    "1.8"
 
 /* ---------------------------------------------------------------- */
 /* CProbeTbl ------------------------------------------------------ */
@@ -22,10 +21,10 @@ void CProbeTbl::ss2ini()
 {
 // Original imec xlsx -> exported as tab-sep txt
     QFile   fi( FTAB );
-    fi.open( QIODevice::ReadOnly | QIODevice::Text );
+    (void)fi.open( QIODevice::ReadOnly | QIODevice::Text );
 
 // SS cols = ini keys
-    QString hdr = fi.readLine().toLower();
+    QString hdr = fi.readLine().toLower().trimmed();
     hdr.replace( "/ leaflet", "" );
     hdr.replace( " (y/n)", "" );
     hdr.replace( "�", "u" );
@@ -40,7 +39,7 @@ void CProbeTbl::ss2ini()
 
 // Open output ini
     QFile   fo( FINI );
-    fo.open( QIODevice::WriteOnly | QIODevice::Text );
+    (void)fo.open( QIODevice::WriteOnly | QIODevice::Text );
     QTextStream ts( &fo );
 
 // Parse lines = probes = group|0 + {vals}|1:k
@@ -138,36 +137,45 @@ void CProbeTbl::extini()
         S.endGroup();
     }
 
-    {
-        // Duplicate group: [NP3021] -> [NP3022]
+// Fix cols_per_shank
 
-        QMap<QString,QVariant>  P;
-
-        S.beginGroup( "NP3021" );
-            foreach( const QString &key, S.childKeys() )
-                P[key] = S.value( key );
-        S.endGroup();
-
-        QMap<QString,QVariant>::const_iterator
-            it, end = P.end();
-
-        S.beginGroup( "NP3022" );
-            for( it = P.begin(); it != end; ++it )
-                S.setValue( it.key(), it.value() );
-            S.setValue( "description", "Neuropixels NXT pre-alpha multishank metal cap" );
-        S.endGroup();
-    }
+    // foreach( const QString &grp, S.childGroups() ) {
+    //     S.beginGroup( grp );
+    //     QString val;
+    //     if( grp == "NP2006" || grp == "NP2022" )
+    //         S.setValue( "cols_per_shank", 2 );
+    //     S.endGroup();
+    // }
 
 // Insert lf_sample_frequency_hz
 
-    foreach( const QString &grp, S.childGroups() ) {
-        S.beginGroup( grp );
-        int lf_frq = 2500;
-        if( S.value( "lf_gain_list" ).toString() == "1" )
-            lf_frq = 0;
-        S.setValue( "lf_sample_frequency_hz", lf_frq );
-        S.endGroup();
-    }
+    // foreach( const QString &grp, S.childGroups() ) {
+    //     S.beginGroup( grp );
+    //     int lf_frq = 2500;
+    //     if( S.value( "lf_gain_list" ).toString() == "1" )
+    //         lf_frq = 0;
+    //     S.setValue( "lf_sample_frequency_hz", lf_frq );
+    //     S.endGroup();
+    // }
+
+// Insert shank_tip_to_base_um
+
+    // foreach( const QString &grp, S.childGroups() ) {
+    //     S.beginGroup( grp );
+    //     QString desc = S.value( "description" ).toString();
+    //     int     slen = 10000;
+    //     if( desc.contains( "NHP MEDIUM", Qt::CaseInsensitive ) ||
+    //         desc.contains( "25mm", Qt::CaseInsensitive ) ) {
+    //         slen = 25000;
+    //     }
+    //     if( desc.contains( "NHP LONG", Qt::CaseInsensitive ) ||
+    //         desc.contains( "NHP MAX", Qt::CaseInsensitive )  ||
+    //         desc.contains( "45mm", Qt::CaseInsensitive ) ) {
+    //         slen = 45000;
+    //     }
+    //     S.setValue( "shank_tip_to_base_um", slen );
+    //     S.endGroup();
+    // }
 
 // Insert imro type column
 
@@ -239,7 +247,7 @@ void CProbeTbl::extini()
             "(%d %d %d %d %d %d)" );
         S.setValue(
             "imro_np1000_val_def",
-            "type:{0,1020,1030,1100,1120,1121,1122,1123,1200,1300}"
+            "type:pn|{0,1020,1030,1100,1120,1121,1122,1123,1200,1300}"
             " num_channels:num_readout_channels"
             " channel:[0,num_readout_channels-1]"
             " bank:[0,banks_per_shank-1]"
@@ -262,7 +270,7 @@ void CProbeTbl::extini()
             "(%d %d %d)" );
         S.setValue(
             "imro_np1110_val_def",
-            "type:1110"
+            "type:pn|1110"
             " col_mode:(0,INNER)(1,OUTER)(2,ALL)"
             " ref_id:(0,ext)(1,tip)"
             " ap_gain:ap_gain_list"
@@ -283,7 +291,7 @@ void CProbeTbl::extini()
             "(%d %d %d %d)" );
         S.setValue(
             "imro_np2000_val_def",
-            "type:21"
+            "type:pn|21"
             " num_channels:num_readout_channels"
             " channel:[0,num_readout_channels-1]"
             " bank_mask:(bit0,bnk0)(bit1,bnk1)(bit2,bnk2)"
@@ -304,7 +312,7 @@ void CProbeTbl::extini()
             "(%d %d %d %d)" );
         S.setValue(
             "imro_np2003_val_def",
-            "type:2003"
+            "type:pn|2003"
             " num_channels:num_readout_channels"
             " channel:[0,num_readout_channels-1]"
             " bank_mask:(bit0,bnk0)(bit1,bnk1)(bit2,bnk2)"
@@ -325,7 +333,7 @@ void CProbeTbl::extini()
             "(%d %d %d %d %d)" );
         S.setValue(
             "imro_np2010_val_def",
-            "type:24"
+            "type:pn|24"
             " num_channels:num_readout_channels"
             " channel:[0,num_readout_channels-1]"
             " bank:[0,banks_per_shank-1]"
@@ -353,7 +361,7 @@ void CProbeTbl::extini()
             "(%d %d %d %d %d)" );
         S.setValue(
             "imro_np2013_val_def",
-            "type:2013"
+            "type:pn|2013"
             " num_channels:num_readout_channels"
             " channel:[0,num_readout_channels-1]"
             " shank:[0,num_shanks-1]"
@@ -375,7 +383,7 @@ void CProbeTbl::extini()
             "(%d %d %d %d %d)" );
         S.setValue(
             "imro_np2020_val_def",
-            "type:2020"
+            "type:pn|2020"
             " num_channels:num_readout_channels"
             " channel:[0,num_readout_channels-1]"
             " shank:[0,num_shanks-1]"
@@ -397,7 +405,7 @@ void CProbeTbl::extini()
             "(%d %d %d %d)" );
         S.setValue(
             "imro_np3010_val_def",
-            "type:3010"
+            "type:pn|3010"
             " num_channels:num_readout_channels"
             " channel:[0,num_readout_channels-1]"
             " bank:[0,banks_per_shank-1]"
@@ -418,7 +426,7 @@ void CProbeTbl::extini()
             "(%d %d %d %d %d)" );
         S.setValue(
             "imro_np3020_val_def",
-            "type:3020"
+            "type:pn|{3020,3022}"
             " num_channels:num_readout_channels"
             " channel:[0,num_readout_channels-1]"
             " shank:[0,num_shanks-1]"
@@ -435,7 +443,7 @@ static void _sortini( const QString &dst, const QString &src )
     QMap<QString,QMap<QString,int>> D;
 
     QFile   fi( src );
-    fi.open( QIODevice::ReadOnly | QIODevice::Text );
+    (void)fi.open( QIODevice::ReadOnly | QIODevice::Text );
 
     QMap<QString,int>   M;
     QString             L, G;
@@ -460,7 +468,7 @@ static void _sortini( const QString &dst, const QString &src )
     fi.close();
 
     QFile   fo( dst );
-    fo.open( QIODevice::WriteOnly | QIODevice::Text );
+    (void)fo.open( QIODevice::WriteOnly | QIODevice::Text );
     QTextStream ts( &fo );
 
     QMap<QString,QMap<QString,int>>::iterator
@@ -512,7 +520,7 @@ void CProbeTbl::ini2json()
     root["neuropixels_probes"] = probes;
 
     QFile   fo( FJSN );
-    fo.open( QIODevice::WriteOnly | QIODevice::Text );
+    (void)fo.open( QIODevice::WriteOnly | QIODevice::Text );
     fo.write( QJsonDocument( root ).toJson() );
 }
 
@@ -524,7 +532,7 @@ void CProbeTbl::json2ini()
     QJsonValue      vtbl;
     QJsonObject     tbl;
     QFile           fi( FJSN );
-    fi.open( QIODevice::ReadOnly | QIODevice::Text );
+    (void)fi.open( QIODevice::ReadOnly | QIODevice::Text );
     doc = QJsonDocument::fromJson( fi.readAll(), &err );
     if( err.error != QJsonParseError::NoError ) {
         Error() << QString("Json parse error at pos %1 : '%2'.")
@@ -608,7 +616,7 @@ void CProbeTbl::parsejson()
     QJsonParseError err;
     QJsonDocument   doc;
     QFile           fi( FJSN );
-    fi.open( QIODevice::ReadOnly | QIODevice::Text );
+    (void)fi.open( QIODevice::ReadOnly | QIODevice::Text );
     doc = QJsonDocument::fromJson( fi.readAll(), &err );
     if( err.error != QJsonParseError::NoError ) {
         Error() << QString("Json parse error at pos %1 : '%2'.")
@@ -632,13 +640,18 @@ void CProbeTbl::parsejson()
 
 void CProbeTbl::driver()
 {
-    ss2ini();
-    extini();
-    sortini();
-    ini2json();
-    json2ini();
-    sortjson2ini();
-    parsejson();
+    // Manual pre-step:
+    // imec xlsx -> exported as tab-sep txt
+
+    ss2ini();       // tab-sep txt -> .ini
+    extini();       // hand coded extensions -> .ini
+    sortini();      // in-place sort -> .ini
+    ini2json();     // .ini -> .json
+    json2ini();     // .json -> _j2i.ini
+    sortjson2ini(); // in-place sort -> _j2i.ini
+    parsejson();    // simple json error checks
+
+    // Do manual file compare [.ini, _j2i.ini]
 }
 
 /* ---------------------------------------------------------------- */

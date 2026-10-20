@@ -36,7 +36,7 @@ static const char *DEF_IMCHMP_LE = "*Default (shank by shank; tip to base)";
 /* ---------------------------------------------------------------- */
 
 Config_imtab::Config_imtab( ConfigCtl *cfg, QWidget *tab )
-    :   QObject(0), imTabUI(0), cfg(cfg)
+    :   QObject(0), imTabUI(0), cfg(cfg), shankWin(0)
 {
     imTabUI = new Ui::IMTab;
     imTabUI->setupUi( tab );
@@ -77,6 +77,7 @@ void Config_imtab::toGUI( const DAQ::Params &p )
 
     imTabUI->calCB->setCurrentIndex( p.im.prbAll.calPolicy );
     imTabUI->lowLatChk->setChecked( p.im.prbAll.lowLatency );
+    imTabUI->vigilantChk->setChecked( p.im.prbAll.vigilant );
     imTabUI->trgSrcCB->setCurrentIndex( p.im.prbAll.trgSource );
     imTabUI->trgEdgeCB->setCurrentIndex( p.im.prbAll.trgRising );
 
@@ -104,7 +105,8 @@ void Config_imtab::toGUI( const DAQ::Params &p )
     sel = imTabUI->qfHiCB->findText( p.im.prbAll.qf_hiCutStr );
     imTabUI->qfHiCB->setCurrentIndex( sel > -1 ? sel : imTabUI->qfHiCB->count()-1 );
 
-    lfPairChk = p.sns.lfPairChk;
+    lfPairChk   = p.sns.lfPairChk;
+    exclBadShks = p.sns.exclBadShks;
 
 // ----
 // Each
@@ -137,6 +139,7 @@ void Config_imtab::fromGUI( DAQ::Params &q )
     q.im.prbAll.qf_hiCutStr     = imTabUI->qfHiCB->currentText();
     q.im.prbAll.calPolicy       = imTabUI->calCB->currentIndex();
     q.im.prbAll.lowLatency      = imTabUI->lowLatChk->isChecked();
+    q.im.prbAll.vigilant        = imTabUI->vigilantChk->isChecked();
     q.im.prbAll.trgSource       = imTabUI->trgSrcCB->currentIndex();
     q.im.prbAll.trgRising       = imTabUI->trgEdgeCB->currentIndex();
     q.im.prbAll.svySettleSec    = imTabUI->svySettleSB->value();
@@ -145,6 +148,7 @@ void Config_imtab::fromGUI( DAQ::Params &q )
     q.im.prbAll.qf_on           = imTabUI->qfGB->isChecked();
 
     q.sns.lfPairChk             = lfPairChk;
+    q.sns.exclBadShks           = exclBadShks;
 
     fromTbl();
 
@@ -307,12 +311,10 @@ QString Config_imtab::remoteSetPrbEach( const QString &s, int ip )
 
 void Config_imtab::imro_done( ShankCtlBase *editor, QString fn, bool ok )
 {
-    // These needed to run dialog using exec()
-    //
-    // if( ok )
-    //     editor->accept();
-    // else
-    //     editor->reject();
+    if( ok )
+        editor->accept();
+    else
+        editor->reject();
 
     if( !ok && !imro_cancelName.isEmpty() ) {
         ok = true;
@@ -325,6 +327,7 @@ void Config_imtab::imro_done( ShankCtlBase *editor, QString fn, bool ok )
     }
 
     delete editor;
+    shankWin = 0;
 }
 
 /* ---------------------------------------------------------------- */
@@ -424,6 +427,7 @@ void Config_imtab::editIMRO()
         cfg->dialog(), cfg->prbTab.get_iProbe( ip ).sr_mask, true );
     ConnectUI( shankCtl, SIGNAL(runSaveChansDlg(QString)), this, SLOT(editSave(QString)) );
     ConnectUI( shankCtl, SIGNAL(modal_done(ShankCtlBase*,QString,bool)), this, SLOT(imro_done(ShankCtlBase*,QString,bool)) );
+    shankWin = shankCtl;
     shankCtl->baseInit( E.roTbl, false );
     shankCtl->setOriginal( E.imroFile );
     shankCtl->showDialog();
@@ -470,7 +474,7 @@ void Config_imtab::editSave( QString sInit )
 {
     int             ip = curProbe();
     CimCfg::PrbEach &E = each[ip];
-    SaveChansCtl    SV( cfg->dialog(), E, ip );
+    SaveChansCtl    SV( shankWin, E, ip );
     QString         saveStr = sInit;
 
 // Validate IMRO
@@ -483,7 +487,7 @@ void Config_imtab::editSave( QString sInit )
 
 // Save dialog
 
-    if( SV.edit( saveStr, lfPairChk ) ) {
+    if( SV.edit( saveStr, lfPairChk, exclBadShks ) ) {
         E.sns.uiSaveChanStr = saveStr;
         updateSaveChans( E, ip );
     }
@@ -528,8 +532,10 @@ void Config_imtab::forceBut()
         if( !pn.isEmpty() )
             P.pn = pn;
 
-        if( !sn.isEmpty() || !pn.isEmpty() )
-            CimCfg::forceProbeData( P.slot, P.port, P.dock, sn, pn );
+        if( !sn.isEmpty() || !pn.isEmpty() ) {
+            CimCfg::forceProbeData(
+                P.adr.slot, P.adr.port, P.adr.dock, sn, pn );
+        }
     }
 }
 
@@ -659,10 +665,9 @@ void Config_imtab::onDetect()
         // -----------------------
 
         if( it == end &&
-            cfg->prbTab.simprb.isSimProbe( P.slot, P.port, P.dock ) ) {
+            cfg->prbTab.simprb.isSimProbe( P.adr ) ) {
 
-            QString file = cfg->prbTab.simprb.file( P.slot, P.port, P.dock )
-                            + ".ap.meta";
+            QString file = cfg->prbTab.simprb.file( P.adr ) + ".ap.meta";
 
             KVParams    kvp;
             kvp.fromMetaFile( file );
@@ -1001,18 +1006,20 @@ bool Config_imtab::checkImro( CimCfg::PrbEach &E, int ip )
 
 // Check file issue alone
 
-    if( !cfg->validIMROTbl( err, E, ip, false ) ) {
+    if( !cfg->validIMROTbl( err, E, ip, false, false, false ) ) {
 
         err += "\r\n>> Reverting to default imro.";
 
         E.imroFile.clear();
-        cfg->validIMROTbl( err, E, ip, false );
+        cfg->validIMROTbl( err, E, ip, false, false, false );
     }
 
 // Check against SR
 
-    if( srAtDetect && !cfg->validIMROTbl( errSR, E, ip, true ) )
+    if( srAtDetect &&
+        !cfg->validIMROTbl( errSR, E, ip, true, imTabUI->svyChk->isChecked(), true ) ) {
         err += QString("%1%2").arg( err.isEmpty() ? "" : "\r\n\r\n" ).arg( errSR );
+    }
 
     if( !err.isEmpty() )
         QMessageBox::critical( cfg->dialog(), "IMRO File Error", err );

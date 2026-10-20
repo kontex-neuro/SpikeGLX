@@ -36,6 +36,8 @@ ImSimAcqProbe::ImSimAcqProbe(
     int                         ip )
     :   peakDT(0), sumTot(0), totPts(0ULL), Q(Q), ip(ip), sumN(0)
 {
+    Q_UNUSED( T )
+
 #ifdef PROFILE
     sumGet  = 0;
     sumEnq  = 0;
@@ -51,10 +53,6 @@ ImSimAcqProbe::ImSimAcqProbe(
     nAP     = cum[CimCfg::imTypeAP];
     nLF     = cum[CimCfg::imTypeLF] - nAP;
     nCH     = cum[CimCfg::imSumAll];
-
-    const CimCfg::ImProbeDat    &P = T.get_iProbe( ip );
-    slot = P.slot;
-    port = P.port;
 
 // Gain table
 
@@ -78,7 +76,7 @@ void ImSimAcqWorker::run()
 //
     std::vector<vec_i16 >   i16Buf;
 
-    const int   nID = probes.size();
+    const int   nID = (int)probes.size();
 
     i16Buf.resize( nID );
 
@@ -302,7 +300,7 @@ CimAcqSim::~CimAcqSim()
 {
     shr.kill();
 
-    for( int iThd = 0, nThd = imT.size(); iThd < nThd; ++iThd ) {
+    for( int iThd = 0, nThd = (int)imT.size(); iThd < nThd; ++iThd ) {
         imT[iThd]->thread->wait( 10000/nThd );
         delete imT[iThd];
     }
@@ -375,7 +373,7 @@ void CimAcqSim::run()
 
     shr.runMtx.lock();
     {
-        int nThd = imT.size();
+        int nThd = (int)imT.size();
 
         while( shr.asleep < nThd ) {
             shr.runMtx.unlock();

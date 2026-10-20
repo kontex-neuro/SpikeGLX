@@ -132,7 +132,7 @@ ShankMap* DataFileIMAP::shankMap( bool forExport ) const
         GeomMap    *G = geomMap( false );
 
         if( G ) {
-            for( int ie = 0, ne = G->e.size(); ie < ne; ++ie )
+            for( int ie = 0, ne = (int)G->e.size(); ie < ne; ++ie )
                 shankMap->e[ie].u = G->e[ie].u;
             delete G;
         }
@@ -143,7 +143,7 @@ ShankMap* DataFileIMAP::shankMap( bool forExport ) const
 
                 S->fromString( it.value().toString() );
 
-                for( int ie = 0, ne = S->e.size(); ie < ne; ++ie )
+                for( int ie = 0, ne = (int)S->e.size(); ie < ne; ++ie )
                     shankMap->e[ie].u = S->e[ie].u;
             }
 
@@ -167,6 +167,23 @@ ChanMap* DataFileIMAP::chanMap() const
         chanMap->fromString( it.value().toString() );
 
     return chanMap;
+}
+
+
+// Currently this is whole stream chan count AP+LF+SY.
+//
+int DataFileIMAP::subclassGetAcqChanCount( const DAQ::Params &p )
+{
+    return p.stream_nChans( jsIM, ip );
+}
+
+
+void DataFileIMAP::subclassGetSavChanCount( const DAQ::Params &p )
+{
+    nSavedChans = 0;
+
+    if( subclassGetAcqChanCount( p ) )
+        nSavedChans = p.im.prbj[ip].apSaveChanCount( p.sns.exclBadShks );
 }
 
 
@@ -219,6 +236,7 @@ void DataFileIMAP::subclassStoreMetaData( const DAQ::Params &p )
     kvp["imCalibrated"]     = (p.im.prbAll.calPolicy < 2) && (P.cal == 1);
     kvp["imSRAtDetect"]     = p.im.prbAll.srAtDetect;
     kvp["imLowLatency"]     = p.im.prbAll.lowLatency;
+    kvp["imVigilant"]       = p.im.prbAll.vigilant;
     kvp["imTrgSource"]      = p.im.prbAll.trgSource;
     kvp["imTrgRising"]      = p.im.prbAll.trgRising;
     kvp["imSvySettleSec"]   = p.im.prbAll.svySettleSec;
@@ -246,12 +264,12 @@ void DataFileIMAP::subclassStoreMetaData( const DAQ::Params &p )
     kvp["~muxTbl"]          = E.roTbl->muxTable_toString();
 
     kvp["imDatApi"]         = T.api;
-    kvp["imDatBs_fw"]       = T.slot2Vers[P.slot].bsfw;
-    kvp["imDatBsc_pn"]      = T.slot2Vers[P.slot].bscpn;
-    kvp["imDatBsc_sn"]      = T.slot2Vers[P.slot].bscsn;
-    kvp["imDatBsc_hw"]      = T.slot2Vers[P.slot].bschw;
-    kvp["imDatBsc_fw"]      = T.slot2Vers[P.slot].bscfw;
-    kvp["imDatBsc_tech"]    = IMROTbl::strTech( T.slot2Vers[P.slot].bsctech );
+    kvp["imDatBs_fw"]       = T.slot2Vers[P.adr.slot].bsfw;
+    kvp["imDatBsc_pn"]      = T.slot2Vers[P.adr.slot].bscpn;
+    kvp["imDatBsc_sn"]      = T.slot2Vers[P.adr.slot].bscsn;
+    kvp["imDatBsc_hw"]      = T.slot2Vers[P.adr.slot].bschw;
+    kvp["imDatBsc_fw"]      = T.slot2Vers[P.adr.slot].bscfw;
+    kvp["imDatBsc_tech"]    = IMROTbl::strTech( T.slot2Vers[P.adr.slot].bsctech );
     kvp["imDatHs_pn"]       = P.hspn;
     kvp["imDatHs_sn"]       = P.hssn;
     kvp["imDatHs_hw"]       = P.hshw;
@@ -259,10 +277,10 @@ void DataFileIMAP::subclassStoreMetaData( const DAQ::Params &p )
     kvp["imDatFx_pn"]       = P.fxpn;
     kvp["imDatFx_sn"]       = P.fxsn;
     kvp["imDatFx_hw"]       = P.fxhw;
-    kvp["imDatPrb_dock"]    = P.dock;
+    kvp["imDatPrb_dock"]    = P.adr.dock;
     kvp["imDatPrb_pn"]      = P.pn;
-    kvp["imDatPrb_port"]    = P.port;
-    kvp["imDatPrb_slot"]    = P.slot;
+    kvp["imDatPrb_port"]    = P.adr.port;
+    kvp["imDatPrb_slot"]    = P.adr.slot;
     kvp["imDatPrb_sn"]      = P.sn;
     kvp["imDatPrb_sr_nok"]  = P.sr_nok;
     kvp["imDatPrb_sr_mask"] = P.sr_mask;
@@ -282,36 +300,17 @@ void DataFileIMAP::subclassStoreMetaData( const DAQ::Params &p )
     GeomMap     G;
     QBitArray   apBits;
 
-    E.apSaveBits( apBits );
+    E.apSaveBits( apBits, p.sns.exclBadShks );
     Subset::bits2Vec( snsFileChans, apBits );
 
     E.roTbl->toGeomMap_snsFileChans( G, snsFileChans, 0 );
-    G.andOutImStdby( E.stdbyBits, snsFileChans, 0 );
+    G.andOutImStdby( E.stdbyBits(), snsFileChans, 0 );
 
     kvp["~snsGeomMap"]          = G.toString();
     kvp["~snsChanMap"]          = E.sns.chanMap.toString( apBits );
     kvp["snsSaveChanSubset"]    = Subset::vec2RngStr( snsFileChans );
 
     subclassSetSNSChanCounts( &p, 0 );
-}
-
-
-// Currently this is whole stream chan count AP+LF+SY.
-//
-int DataFileIMAP::subclassGetAcqChanCount( const DAQ::Params &p )
-{
-    return p.stream_nChans( jsIM, ip );
-}
-
-
-int DataFileIMAP::subclassGetSavChanCount( const DAQ::Params &p )
-{
-    int nSaved = 0;
-
-    if( subclassGetAcqChanCount( p ) )
-        nSaved = p.im.prbj[ip].apSaveChanCount();
-
-    return nSaved;
 }
 
 
@@ -338,17 +337,17 @@ void DataFileIMAP::subclassSetSNSChanCounts(
 
     memset( imEachTypeCnt, 0, CimCfg::imNTypes*sizeof(int) );
 
-    while( i < n && snsFileChans[i] < cum[CimCfg::imTypeAP] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CimCfg::imTypeAP] ) {
         ++imEachTypeCnt[CimCfg::imTypeAP];
         ++i;
     }
 
-    while( i < n && snsFileChans[i] < cum[CimCfg::imTypeLF] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CimCfg::imTypeLF] ) {
         ++imEachTypeCnt[CimCfg::imTypeLF];
         ++i;
     }
 
-    while( i < n && snsFileChans[i] < cum[CimCfg::imTypeSY] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CimCfg::imTypeSY] ) {
         ++imEachTypeCnt[CimCfg::imTypeSY];
         ++i;
     }
@@ -392,7 +391,7 @@ GeomMap* DataFileIMAP::geomMap( bool forExport ) const
 
         ShankMap    *S = shankMap( false );
         if( S ) {
-            for( int ie = 0, ne = S->e.size(); ie < ne; ++ie )
+            for( int ie = 0, ne = (int)S->e.size(); ie < ne; ++ie )
                 geomMap->e[ie].u = S->e[ie].u;
             delete S;
         }

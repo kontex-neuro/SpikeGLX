@@ -27,7 +27,7 @@ struct IMROHdr_T1110
         {return apgn==rhs.apgn       && lfgn==rhs.lfgn
             &&  colmode==rhs.colmode && refid==rhs.refid
             &&  apflt==rhs.apflt;}
-    QString toString( int type ) const;
+    QString toString( const QString& pn ) const;
 };
 
 
@@ -139,15 +139,10 @@ struct IMROTbl_T1110 : public IMROTbl
 
 // Hardware
 
-    virtual int selectSites(
-        int     slot,
-        int     port,
-        int     dock,
-        bool    write,
-        bool    check ) const;
-    virtual int selectRefs( int slot, int port, int dock ) const;
-    virtual int selectGains( int slot, int port, int dock ) const;
-    virtual int selectAPFlts( int slot, int port, int dock ) const;
+    virtual int selectSites4( const PAddr& adr, int writeMode ) const;
+    virtual int selectRefs4( const PAddr& adr ) const;
+    virtual int selectGains4( const PAddr& adr ) const;
+    virtual int selectAPFlts4( const PAddr& adr ) const;
 
 // Edit
 

@@ -7,6 +7,31 @@ to run and then clicked `Detect`.
 
 Use this tab to configure parameters for each probe, individually.
 
+**Topics:**
+
+* [All Probes](#all-probes)
+    + [Calibration Policy](#calibration-policy)
+    + [Low Latency Mode](#low-latency-mode)
+    + [Vigilant Mode](#vigilant-mode)
+    + [Acquisition Start Signal](#acquisition-start-signal)
+    + [Survey all probe banks](#survey-all-probe-banks)
+        + [Max bank](#max-bank)
+    + [Filtered Streams](#filtered-streams)
+* [Probe Database](#probe-database)
+* [Table Viewing and Sizing](#table-viewing-and-sizing)
+* [Measured Sample Rate](#measured-sample-rate)
+* [Editing](#editing)
+    + [LED](#led)
+    + [IMRO Table](#imro-table)
+    + [Bad (Stand-by) Channels](#bad-stand-by-channels)
+    + [Channel Map](#channel-map)
+    + [Save Channels](#save-channels)
+        + [Force LF to Complement Listed AP Channels](#force-lf-to-complement-listed-ap-channels)
+        + [Max Row Controls](#max-row-controls)
+* [Fix Probe ID](#fix-probe-id)
+* [Default](#default)
+* [Copy](#copy)
+
 --------
 
 ## All Probes
@@ -30,6 +55,18 @@ CPU 50%+ harder and reduces the maximum number of probes you can safely
 run concurrently. Pay attention to the Metrics Window and Task Manager
 Performance readouts to make sure your runs are stable under load.
 
+### Vigilant Mode
+
+If you are running probes, and if the `Vigilant` box is checked,
+the computer is commanded to stay awake during the run.
+This reduces system latency when responding to sudden surges in background
+activity. It can help an underperforming CPU avoid POP errors and keep up
+with high channel count acquisition. The downside is the computer runs
+warmer and the lifespan of thermal paste may be shortened. So we advise
+using Vigilant mode only if your system is not performing adequately. We
+found that might be the case when running quad-base probes on a laptop
+with a lower performance Core-Ultra CPU, for example, Mercury Lake.
+
 ### Acquisition Start Signal
 
 Currently we are only supporting software-based initiation of imec data
@@ -48,7 +85,7 @@ To do a run that is automatically customized for whole-probe surveys:
 The entire surface of each selected probe will be sampled:
 shank-0:[bank-0..bank-max], shank-1:[bank-0..bank-max], etc.
 
->*NXT probes use a block pattern covering them with fewest steps.*
+>*NP3 probes use a block pattern covering them with fewest steps.*
 
 Although the survey controls the selected sites (looping over shanks and
 banks), it adopts the reference, gain, and highpass filter settings set
@@ -128,6 +165,15 @@ database for future runs.
 
 --------
 
+## Measured Sample Rate
+
+Not editable.
+
+This is the probe's (headstage's) measured sample rate as determined by the
+calibration procedures on the `Sync` tab (See User Manual).
+
+--------
+
 ## Editing
 
 * Select a table row, then click `Default`, or,
@@ -145,16 +191,7 @@ More details below.
 
 --------
 
-## Measured Sample Rate
-
-Not editable.
-
-This is the probe's (headstage's) measured sample rate as determined by the
-calibration procedures on the `Sync` tab (See User Manual).
-
---------
-
-## LED
+### LED
 
 One checkbox per probe, but really the LEDs are on headstages...
 
@@ -166,7 +203,7 @@ settings for the same headstage conflict.
 
 --------
 
-## IMRO Table
+### IMRO Table
 
 Use the [graphical IMRO editor](ShankView_Help.html#edit-tab-quick-reference)
 to select:
@@ -177,7 +214,7 @@ to select:
 
 --------
 
-## Bad (Stand-by) Channels
+### Bad (Stand-by) Channels
 
 Edit directly in the table cell by specifying a channel list,
 just as you do for saved channels. E.g., 0:3,200,301:305.
@@ -202,14 +239,14 @@ These channels are set to (used=0):
 
 --------
 
-## Channel Map
+### Channel Map
 
 This lets you group/sort/order the channels in SpikeGLX graph windows.
 It has no effect on how binary data are stored.
 
 --------
 
-## Save Channels
+### Save Channels
 
 You can save all of the channels being acquired by setting the list to
 any of:
@@ -224,13 +261,19 @@ list of individual channels and/or ranges, like: 1:200,205,207,350:360.
 >The SY channel is always added to your list because it carries error flags
 and the sync channel.
 
-### Force LF to Complement Listed AP Channels
+#### Force LF to Complement Listed AP Channels
 
 (If checked) AND (if this probe type has separate LF channels) THEN your
 list of saved channels is edited so that there is a saved LF channel for
 each listed AP channel. It's just a convenience.
 
 >The checkbox actually applies to all probes, not just the one being edited.
+
+#### Max Row Controls
+
+These edit the existing list to only keep AP channels that are between the
+tip of the probe and a specified maximum along the shank. The maximum can
+be given as a row number or as the distance from the tip.
 
 --------
 

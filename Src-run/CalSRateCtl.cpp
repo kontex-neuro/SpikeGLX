@@ -16,13 +16,10 @@
 /* ctor/dtor ------------------------------------------------------ */
 /* ---------------------------------------------------------------- */
 
-CalSRateCtl::CalSRateCtl( QObject *parent )
-    :   QObject(parent), thd(0)
+CalSRateCtl::CalSRateCtl() : QDialog(0), thd(0)
 {
-    dlg = new QDialog();
-
     calUI = new Ui::CalSRateDlg;
-    calUI->setupUi( dlg );
+    calUI->setupUi( this );
     calUI->allRB->setChecked( true );
     calUI->cancelBut->setEnabled( false );
     ConnectUI( calUI->browseBut, SIGNAL(clicked()), this, SLOT(browse()) );
@@ -30,7 +27,7 @@ CalSRateCtl::CalSRateCtl( QObject *parent )
     ConnectUI( calUI->helpBut, SIGNAL(clicked()), this, SLOT(helpBut()) );
     ConnectUI( calUI->applyBut, SIGNAL(clicked()), this, SLOT(apply()) );
 
-    dlg->exec();
+    exec();
 }
 
 
@@ -49,11 +46,6 @@ CalSRateCtl::~CalSRateCtl()
     if( calUI ) {
         delete calUI;
         calUI = 0;
-    }
-
-    if( dlg ) {
-        delete dlg;
-        dlg = 0;
     }
 }
 
@@ -93,7 +85,7 @@ void CalSRateCtl::finished()
 void CalSRateCtl::browse()
 {
     QString f = QFileDialog::getOpenFileName(
-                    dlg,
+                    this,
                     "Select binary output file",
                     mainApp()->dataDir(),
                     "BIN Files (*.ap.bin *.obx.bin *.nidq.bin)" );
@@ -168,7 +160,7 @@ void CalSRateCtl::apply()
     if( !(isGChk || isFChk) ) {
 
         QMessageBox::information(
-            dlg,
+            this,
             "No Update Targets",
             "Use checkboxes to specify how results are applied." );
         return;
@@ -179,14 +171,14 @@ void CalSRateCtl::apply()
 // ----
 
     DAQ::Params             p;
-    ConfigCtl               *cfg    = mainApp()->cfgCtl();
-    CimCfg::ImProbeTable    &prbTab = cfg->prbTab;
+    ConfigCtl               *C  = mainApp()->cfgCtl();
+    CimCfg::ImProbeTable    &T  = C->prbTab;
 
     p.loadSettings();
-    prbTab.loadProbeSRates();
-    prbTab.loadOneBoxSRates();
+    T.loadProbeSRates();
+    T.loadOneBoxSRates();
 
-    for( int is = 0, ns = vIM.size(); is < ns; ++is ) {
+    for( int is = 0, ns = (int)vIM.size(); is < ns; ++is ) {
 
         const CalSRStream   &S = vIM[is];
 
@@ -208,14 +200,14 @@ void CalSRateCtl::apply()
                 // Update the current PrbEach records that
                 // correspond to this hssn.
 
-                for( int ip = 0, np = prbTab.nSelProbes(); ip < np; ++ip ) {
+                for( int ip = 0, np = T.nSelProbes(); ip < np; ++ip ) {
 
-                    if( prbTab.get_iProbe( ip ).hssn == hssn )
+                    if( T.get_iProbe( ip ).hssn == hssn )
                         p.im.prbj[ip].srate = S.av;
                 }
 
                 // Update database
-                prbTab.set_hssn_SRate( hssn, S.av );
+                T.set_hssn_SRate( hssn, S.av );
             }
 
             if( isFChk ) {
@@ -268,7 +260,7 @@ void CalSRateCtl::apply()
 // Obx
 // ---
 
-    for( int is = 0, ns = vOB.size(); is < ns; ++is ) {
+    for( int is = 0, ns = (int)vOB.size(); is < ns; ++is ) {
 
         const CalSRStream   &S = vOB[is];
 
@@ -290,14 +282,14 @@ void CalSRateCtl::apply()
                 // Update the current ObxEach records that
                 // correspond to this obsn.
 
-                for( int ip = 0, np = prbTab.nSelOneBox(); ip < np; ++ip ) {
+                for( int ip = 0, np = T.nSelOneBox(); ip < np; ++ip ) {
 
-                    if( prbTab.get_iOneBox( ip ).obsn == obsn )
+                    if( T.get_iOneBox( ip ).obsn == obsn )
                         p.im.mod_iSelOneBox( ip ).srate = S.av;
                 }
 
                 // Update database
-                prbTab.set_obsn_SRate( obsn, S.av );
+                T.set_obsn_SRate( obsn, S.av );
             }
 
             if( isFChk ) {
@@ -360,15 +352,18 @@ void CalSRateCtl::apply()
     if( !isRslt ) {
 
         QMessageBox::information(
-            dlg,
+            this,
             "No Valid Results",
             "Nothing done: No new results were calculated." );
+        return;
     }
     else if( isGChk ) {
-        cfg->setParams( p, true );
-        prbTab.saveProbeSRates();
-        prbTab.saveOneBoxSRates();
+        C->setParams( p, true );
+        T.saveProbeSRates();
+        T.saveOneBoxSRates();
     }
+
+    write( "\nRates updated." );
 }
 
 /* ---------------------------------------------------------------- */

@@ -6,6 +6,9 @@
 # Diagnostics
 # DEFINES += DO_SNAPSHOTS
 
+# Event Tracing for Windows (ETW)
+# DEFINES += DO_TRACE
+
 # Select real or simulated {IM,NI}:
 DEFINES += HAVE_IMEC
 DEFINES += HAVE_VISA
@@ -23,25 +26,33 @@ else {
 CONFIG(debug, debug|release) {
     win32-g++ {
         contains(QT_ARCH, x86_64) {
-            DESTDIR = C:/Users/labadmin/Desktop/SGLTARGET/DEBUG64
+            DESTDIR = C:/Users/billk/Desktop/SGLTARGET/DEBUG64
         }
         else {
-            DESTDIR = C:/Users/labadmin/Desktop/SGLTARGET/DEBUG510
+            DESTDIR = C:/Users/billk/Desktop/SGLTARGET/DEBUG510
         }
+    }
+
+    unix {
+        DESTDIR = /home/jic/target/debug64
     }
 }
 else {
     win32-g++ {
         contains(QT_ARCH, x86_64) {
-            DESTDIR = C:/Users/labadmin/Desktop/SGLTARGET/Release64
+            DESTDIR = C:/Users/billk/Desktop/SGLTARGET/Release64
         }
         else {
-            DESTDIR = C:/Users/labadmin/Desktop/SGLTARGET/SpikeGLX510
+            DESTDIR = C:/Users/billk/Desktop/SGLTARGET/SpikeGLX510
         }
     }
 
     win32-msvc {
-        DESTDIR = C:/Users/labadmin/Desktop/SGLTARGET/MSVC510
+        DESTDIR = C:/Users/billk/Desktop/SGLTARGET/MSVC510
+    }
+
+    unix {
+        DESTDIR = /home/jic/target/release64
     }
 }
 
@@ -71,13 +82,21 @@ for(dir, SRC_SGLX) {
     include($$dir/$$dir".pri")
 }
 
-# 3rd party
-SRC_ALIEN = \
-    RtAudio \
-    Samplerate
-for(dir, SRC_ALIEN) {
-    INCLUDEPATH += $$PWD/$$dir
-    include($$dir/$$dir".pri")
+# 3rd party - deprecate Samplerate
+win32 {
+    xx_win32-g++ {
+        SRC_ALIEN = \
+            RtAudio \
+            Samplerate
+    }
+    else {
+        SRC_ALIEN = \
+            RtAudio
+    }
+    for(dir, SRC_ALIEN) {
+        INCLUDEPATH += $$PWD/$$dir
+        include($$dir/$$dir".pri")
+    }
 }
 
 # Resources
@@ -154,7 +173,10 @@ win32 {
 }
 
 unix {
+    DEFINES         += OPENGL54
     CONFIG          += debug warn_on
+#   QMAKE_CXXFLAGS  += -fsanitize=address -fno-omit-frame-pointer -g
+#   QMAKE_LFLAGS    += -fsanitize=address
 #   QMAKE_CFLAGS    += -Wall -Wno-return-type
 #   QMAKE_CXXFLAGS  += -Wall -Wno-return-type
 # Enable these for profiling

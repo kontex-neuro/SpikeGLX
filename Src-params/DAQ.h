@@ -120,7 +120,9 @@ struct SeeNSave {
                     runName;
     int             reqMins;
     bool            lfPairChk,
-                    fldPerPrb;
+                    exclBadShks,
+                    fldPerPrb,
+                    sepShanks;
 };
 
 struct Params {

@@ -65,8 +65,6 @@ Run::GWPair::GWPair( const DAQ::Params &p, int igw )
 void Run::GWPair::createWindow( const DAQ::Params &p, int igw )
 {
     gw = new GraphsWindow( p, igw );
-    gw->setAttribute( Qt::WA_DeleteOnClose, false );
-    gw->show();
 
     MainApp *app = mainApp();
     app->act.shwHidGrfsAct->setEnabled( true );
@@ -112,6 +110,7 @@ void Run::GWPair::startFetching( QMutex &runMtx )
 
     runMtx.unlock();
         gw->initViews();
+        gw->show();
     runMtx.lock();
 }
 
@@ -183,7 +182,7 @@ void Run::grfSetStreams( std::vector<GFStream> &gfs, int igw )
 {
     QMutexLocker    ml( &runMtx );
 
-    for( int is = 0, ns = gfs.size(); is < ns; ++is ) {
+    for( int is = 0, ns = (int)gfs.size(); is < ns; ++is ) {
 
         GFStream    &S = gfs[is];
 
@@ -223,7 +222,7 @@ bool Run::grfHardPause( bool pause, int igw )
 {
     QMutexLocker    ml( &runMtx );
 
-    int ngw = vGW.size();
+    int ngw = (int)vGW.size();
 
     if( igw >= 0 && igw < ngw && vGW[igw].gf )
         return vGW[igw].gf->hardPause( pause );
@@ -245,7 +244,7 @@ void Run::grfWaitPaused( int igw )
 {
     QMutexLocker    ml( &runMtx );
 
-    int ngw = vGW.size();
+    int ngw = (int)vGW.size();
 
     if( igw >= 0 && igw < ngw && vGW[igw].gf ) {
         GraphFetcher    *gf = vGW[igw].gf;
@@ -322,7 +321,7 @@ void Run::grfRefresh()
 {
     QMutexLocker    ml( &runMtx );
 
-    for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw )
+    for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw )
         vGW[igw].gw->eraseGraphs();
 }
 
@@ -333,7 +332,7 @@ void Run::grfShowHideAll()
 
     bool    anyHadFocus = false;
 
-    for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw ) {
+    for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw ) {
 
         GraphsWindow    *gw = vGW[igw].gw;
 
@@ -370,7 +369,7 @@ void Run::grfUpdateRHSFlagsAll()
 {
     QMutexLocker    ml( &runMtx );
 
-    for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw ) {
+    for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw ) {
 
         QMetaObject::invokeMethod(
             vGW[igw].gw, "updateRHSFlags",
@@ -383,7 +382,7 @@ void Run::grfUpdateProbe( int ip, bool shankMap, bool chanMap )
 {
     QMutexLocker    ml( &runMtx );
 
-    for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw ) {
+    for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw ) {
 
         QMetaObject::invokeMethod(
             vGW[igw].gw, "updateProbe",
@@ -418,7 +417,7 @@ void Run::grfUpdateWindowTitles()
 // Apply to graphs windows
 // -----------------------
 
-    for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw )
+    for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw )
         vGW[igw].setTitle( igw );
 }
 
@@ -446,8 +445,6 @@ void Run::grfClose( GraphsWindow *gw )
 /* Owned AIStream ops --------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-#ifdef Q_OS_WIN64
-
 // Return length in range [2..8] seconds,
 // and no greater than 40% of available RAM.
 //
@@ -467,47 +464,15 @@ int Run::streamSpanMax( const DAQ::Params &p, bool warn )
     bps *= 2.0;
     secs = qBound( 2, int(ram/bps), secsMax );
 
-    if( warn )
-        Warning() << "Stream length limited to " << secs << " seconds.";
-
-    return secs;
-}
-
-#else
-
-// Return smaller of {secsMax seconds, fracMax of available RAM}.
-//
-// Note: Running with
-//   + 1 second long NI stream of 8 analog chans
-//   + two shank viewers
-//   + audio
-// takes about 128 MB RAM as measured by enabling NI PERFMON switch.
-// We therefore set baseline "startup" memory use to 130 MB.
-//
-int Run::streamSpanMax( const DAQ::Params &p, bool warn )
-{
-    double  startup = 0.13 * 1024.0 * 1024.0 * 1024.0,
-            fracMax = 0.40,
-            ram     = fracMax * (getRAMBytes32BitApp() - startup),
-            bps     = 0.0;
-    int     secsMax = 30,
-            secs;
-
-    for( int iq = 0, nq = p.stream_nq(); iq < nq; ++iq ) {
-        int ip, js = p.iq2jsip( ip, iq );
-        bps += p.stream_rate( js, ip ) * p.stream_nChans( js, ip );
+    if( warn ) {
+        if( secs < secsMax )
+            Warning() << "History length shortened to " << secs << " seconds.";
+        else
+            Log() << "History length at default " << secs << " seconds.";
     }
 
-    bps *= 2.0;
-    secs = qBound( 2, int(ram/bps), secsMax );
-
-    if( warn && secs < secsMax )
-        Warning() << "Stream length limited to " << secs << " seconds.";
-
     return secs;
 }
-
-#endif
 
 
 quint64 Run::getSampleCount( int js, int ip ) const
@@ -593,8 +558,10 @@ bool Run::startRun( QString &err )
 // ------------
 
     QStringList sl;
+    ERRLVL      R;
+    R.setSL( sl );
 
-    if( !app->cfgCtl()->prbTab.mapObxSlots( sl ) ) {
+    if( !app->cfgCtl()->prbTab.mapObxSlots( R ) ) {
         err = sl[0];
         return false;
     }
@@ -607,7 +574,10 @@ bool Run::startRun( QString &err )
 
     DAQ::Params &p = app->cfgCtl()->acceptedParams;
 
-    setProcessAffinityMask( pCoreAffinityMask() );
+    quint64 cpus = coreAffinityMask( 2 );
+    if( cpus )
+        setProcessAffinityMask( cpus );
+
     setProcessorMin( 100 );     // Necessary for Xeon
     setHighPriority( true );
     setPreciseTiming( true );
@@ -620,6 +590,9 @@ bool Run::startRun( QString &err )
         nIM         = p.stream_nIM(),
         nOB         = p.stream_nOB(),
         nNI         = p.stream_nNI();
+
+    if( nIM && p.im.prbAll.vigilant )
+        setStayAwake( true );
 
     for( int ip = 0; ip < nIM; ++ip ) {
         imQ.push_back( new AIQ(
@@ -693,6 +666,8 @@ bool Run::startRun( QString &err )
     Status() << s;
     Log() << s;
 
+    etwStartRecording();
+
     ml.unlock();    // ensure runMtx available to startup agents
 
     gate->startRun();
@@ -717,11 +692,11 @@ void Run::stopRun()
 
     CStim::ni_run_cleanup();
 
-   aoStopDev();
+    aoStopDev();
 
     vGW[0].gw->soStopFetching();
 
-    for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw )
+    for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw )
         vGW[igw].stopFetching();
 
 // Note: gate sends messages to trg, so must delete gate before trg.
@@ -750,7 +725,7 @@ void Run::stopRun()
 // talk to graphsWindow. Therefore, we must wait for those threads to
 // complete before tearing graphsWindow down.
 
-    for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw )
+    for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw )
         vGW[igw].kill();
 
     vGW.clear();
@@ -773,6 +748,7 @@ void Run::stopRun()
     imQ.clear();
 
     setPreciseTiming( false );
+    setStayAwake( false );
     setHighPriority( false );
     setProcessorMin( 5 );
     setProcessAffinityMask( 0 );
@@ -787,46 +763,6 @@ void Run::stopRun()
 
     app->rsStopped();
     stopping = false;
-}
-
-
-// Return true (and stop) if can stop now.
-//
-bool Run::askThenStopRun()
-{
-    if( !isRunning() )
-        return true;
-
-    int yesNo = QMessageBox::question(
-        0,
-        "Stop Current Acquisition",
-        "Acquisition in progress.\n"
-        "Are you sure you want to stop?",
-        QMessageBox::Yes | QMessageBox::No,
-        QMessageBox::No );
-
-    guiBreathe();
-
-    if( yesNo == QMessageBox::Yes ) {
-
-        QMessageBox *M = new QMessageBox(
-            QMessageBox::Information,
-            "Closing Files",
-            "Closing files...please wait.",
-            QMessageBox::NoButton,
-            0 );
-
-        M->show();
-        guiBreathe();
-
-        stopRun();
-
-        delete M;
-
-        return true;
-    }
-
-    return false;
 }
 
 
@@ -918,7 +854,7 @@ void Run::dfSetRecordingEnabled( bool enabled, bool remote )
 
     if( remote ) {
 
-        for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw ) {
+        for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw ) {
 
             QMetaObject::invokeMethod(
                 vGW[igw].gw, "remoteSetRecordingEnabled",
@@ -1072,7 +1008,7 @@ QString Run::setAnatomyPP( const QString &s )
     QString err;
 
 // Split header-other:
-// [probe-id,shank-id](startpos,endpos,R,G,B,rgnname)(startpos,endpos,R,G,B,rgnname)...()
+// [probe-id,shank-id](startpos,endpos,R,G,B,rgnname)...(startpos,endpos,R,G,B,rgnname)
 
     QStringList sl = s.split(
                         QRegularExpression("\\s*\\]\\s*"),
@@ -1119,7 +1055,7 @@ QString Run::setAnatomyPP( const QString &s )
 
     QMutexLocker    ml( &runMtx );
 
-    for( int igw = 0, ngw = vGW.size(); igw < ngw; ++igw ) {
+    for( int igw = 0, ngw = (int)vGW.size(); igw < ngw; ++igw ) {
 
         QMetaObject::invokeMethod(
             vGW[igw].gw, "remoteSetAnatomyPP",
@@ -1209,12 +1145,14 @@ void Run::workerStopsRun()
 void Run::setProcessorMin( int pct )
 {
     QStringList cmd;
+    cmd << "& {";
     cmd << "$output = powercfg -getactivescheme\n";
     cmd << "$tokens = $output -split '\\s+'\n";
     cmd << "$GUID = $tokens[3]\n";
     cmd << QString("powercfg /setacvalueindex $GUID SUB_PROCESSOR PROCTHROTTLEMIN %1\n").arg( pct );
     cmd << "powercfg /s $GUID";
-    QProcess::execute( "powershell", cmd );
+    cmd << "}";
+    QProcess::execute( "powershell", QStringList() << "-Command" << cmd.join("") );
 }
 
 

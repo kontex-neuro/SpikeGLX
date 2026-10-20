@@ -7,7 +7,6 @@
 #include "GeomMap.h"
 #include "Subset.h"
 #include "SignalBlocker.h"
-#include "Version.h"
 
 #ifdef HAVE_IMEC
 #include "IMEC/NeuropixAPI.h"
@@ -21,6 +20,7 @@ using namespace Neuropixels;
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTableWidget>
+#include <QThread>  // IWYU pragma: keep
 
 
 /* ---------------------------------------------------------------- */
@@ -61,7 +61,7 @@ int CimCfg::ImProbeDat::nHSDocks() const
         hspn == "NPM_HS_30" ||      // precommercial 2.0
         hspn == "NPM_HS_31" ||      //    commercial 2.0
         hspn == "NPM_HS_32" ||      // quad-base
-        hspn == "NPNXT_HS_03" ) {   // NXT pre-pre-alpha
+        hspn == "NPNP3_HS_03" ) {   // NP3 pre-pre-alpha
 
         return 2;
     }
@@ -72,6 +72,9 @@ int CimCfg::ImProbeDat::nHSDocks() const
 
 int CimCfg::ImProbeDat::srFirstOK() const
 {
+    if( prbtech == t_tech_qb || prbtech >= t_tech_np3_ppa )
+        return 0;
+
     for( int is = 0; is < sr_nshk; ++is ) {
         if( sr_mask & (1 << is) )
             return is;
@@ -83,6 +86,9 @@ int CimCfg::ImProbeDat::srFirstOK() const
 
 int CimCfg::ImProbeDat::srNextOK( int is ) const
 {
+    if( prbtech == t_tech_qb || prbtech >= t_tech_np3_ppa )
+        return is + 1;
+
     while( ++is < sr_nshk ) {
         if( sr_mask & (1 << is) )
             return is;
@@ -111,19 +117,19 @@ void CimCfg::ImProbeDat::loadSettings( QSettings &S, int i )
             QRegularExpression("^\\s+|\\s*:\\s*"),
             Qt::SkipEmptyParts );
 
-    slot = s.at( 1 ).toUInt();
+    adr.slot = s.at( 1 ).toUInt();
 
     s = sl[1].split(
             QRegularExpression("^\\s+|\\s*:\\s*"),
             Qt::SkipEmptyParts );
 
-    port = s.at( 1 ).toUInt();
+    adr.port = s.at( 1 ).toUInt();
 
     s = sl[2].split(
             QRegularExpression("^\\s+|\\s*:\\s*"),
             Qt::SkipEmptyParts );
 
-    dock = s.at( 1 ).toUInt();
+    adr.dock = s.at( 1 ).toUInt();
 
     s = sl[3].split(
             QRegularExpression("^\\s+|\\s*:\\s*"),
@@ -138,7 +144,7 @@ void CimCfg::ImProbeDat::saveSettings( QSettings &S, int i ) const
     S.setValue(
         QString("row%1").arg( i ),
         QString("slot:%1 port:%2 dock:%3 enab:%4")
-            .arg( slot ).arg( port ).arg( dock ).arg( enab ) );
+            .arg( adr.slot ).arg( adr.port ).arg( adr.dock ).arg( enab ) );
 }
 
 /* ---------------------------------------------------------------- */
@@ -158,6 +164,13 @@ void CimCfg::ImProbeTable::init()
 
     api.clear();
     slot2Vers.clear();
+}
+
+
+void CimCfg::ImProbeTable::uncheckAll()
+{
+    for( int i = 0, n = probes.size(); i < n; ++i )
+        probes[i].enab = false;
 }
 
 
@@ -187,7 +200,7 @@ int CimCfg::ImProbeTable::buildEnabIndexTables()
             else
                 iobx2dat.push_back( i );
 
-            mapSlots[P.slot] = 0;
+            mapSlots[P.adr.slot] = 0;
         }
     }
 
@@ -228,13 +241,13 @@ int CimCfg::ImProbeTable::buildQualIndexTables()
 
             P.ip = nOneBox++;
             iobx2dat.push_back( i );
-            mapSlots[P.slot] = 0;
+            mapSlots[P.adr.slot] = 0;
         }
         else if( P.hssn != UNSET64 && P.sn != UNSET64 ) {
 
             P.ip = nProbes++;
             iprb2dat.push_back( i );
-            mapSlots[P.slot] = 0;
+            mapSlots[P.adr.slot] = 0;
         }
     }
 
@@ -288,13 +301,13 @@ void CimCfg::ImProbeTable::setCfgSlots( const QVector<CfgSlot> &vCS )
         for( int iport = 1, np = (CS.ID ? 2 : 4); iport <= np; ++iport ) {
             for( int idock = 1; idock <= CS.show; ++idock ) {
 
-                bool    enab = setEnabled.has( CS.slot, iport, idock );
+                bool    enab = setEnabled.has( PAddr(CS.slot, iport, idock) );
                 probes.push_back( ImProbeDat(CS.slot, iport, idock, enab) );
             }
         }
 
         if( CS.ID ) {
-            bool    enab = setEnabled.has( CS.slot, 9, 1 );
+            bool    enab = setEnabled.has( PAddr(CS.slot, 9, 1) );
             probes.push_back( ImProbeDat(CS.slot, 9, 1, enab) );
         }
     }
@@ -321,14 +334,14 @@ void CimCfg::ImProbeTable::getCfgSlots( QVector<CfgSlot> &vCS )
 
     for( int i = 0, n = probes.size(); i < n; ++i ) {
 
-        const ImProbeDat    &P = probes[i];
+        const PAddr&    A = probes[i].adr;
 
         // Look back from entry (port,dock) = (2,1):
         // is prior entry (1,1) or (1,2)?
 
-        if( P.port == 2 && P.dock == 1 && i > 0 ) {
-            slot2CS[P.slot] = vCS.size();
-            vCS.push_back( CfgSlot( P.slot, 0, probes[i-1].dock, false ) );
+        if( A.port == 2 && A.dock == 1 && i > 0 ) {
+            slot2CS[A.slot] = vCS.size();
+            vCS.push_back( CfgSlot( A.slot, 0, probes[i-1].adr.dock, false ) );
         }
     }
 
@@ -370,6 +383,7 @@ bool CimCfg::ImProbeTable::scanCfgSlots( QVector<CfgSlot> &vCS, QString &msg ) c
 
     QMap<int,int>   slot2CS, ID2CS;
     QString         ftdi;
+    [[maybe_unused]]
     bool            usbInTbl = false;
 
     for( int i = 0, n = vCS.size(); i < n; ++i ) {
@@ -437,7 +451,8 @@ bool CimCfg::ImProbeTable::scanCfgSlots( QVector<CfgSlot> &vCS, QString &msg ) c
                 vCS.push_back( CfgSlot( imSlotNone, ID, 0, true ) );
         }
     }
-#endif
+
+#endif  // HAVE_IMEC
 
 // ----------
 // Final sort
@@ -450,7 +465,7 @@ bool CimCfg::ImProbeTable::scanCfgSlots( QVector<CfgSlot> &vCS, QString &msg ) c
 }
 
 
-bool CimCfg::ImProbeTable::mapObxSlots( QStringList &slVers )
+bool CimCfg::ImProbeTable::mapObxSlots( ERRLVL &R )
 {
 #ifdef HAVE_IMEC
 
@@ -461,7 +476,7 @@ bool CimCfg::ImProbeTable::mapObxSlots( QStringList &slVers )
     err = np_scanBS();
 
     if( err != SUCCESS ) {
-        slVers.append(
+        R.app_put(
             QString("IMEC scanBS()%1").arg( makeErrorString( err ) ) );
         return false;
     }
@@ -496,11 +511,11 @@ bool CimCfg::ImProbeTable::mapObxSlots( QStringList &slVers )
             // Got user assignment?
 
             if( ID == -1 ) {
-                slVers.append(
+                R.app_put(
                     QString("SLOTS: You haven't assigned slot %1"
                     " to a OneBox.").arg( slot ) );
 instruct:
-                slVers.append(
+                R.append(
                     "Use 'Configure Slots' (above the table)"
                     " to check your slot assignments." );
                 return false;
@@ -511,7 +526,7 @@ instruct:
             err = np_mapBS( ID, slot );
 
             if( err != SUCCESS ) {
-                slVers.append(
+                R.app_put(
                     QString("IMEC mapBS(slot %1, ID %2)%3")
                     .arg( slot ).arg( ID )
                     .arg( makeErrorString( err ) ) );
@@ -525,7 +540,7 @@ instruct:
             err = np_getDeviceInfo( slot, &BS );
 
             if( err != SUCCESS ) {
-                slVers.append(
+                R.app_put(
                     QString("IMEC mapBS-check(slot %1, ID %2)%3")
                     .arg( slot ).arg( ID )
                     .arg( makeErrorString( err ) ) );
@@ -533,7 +548,7 @@ instruct:
             }
 
             if( BS.platformid != NPPlatform_USB || BS.ID != ID ) {
-                slVers.append(
+                R.app_put(
                     QString("SLOTS: You haven't assigned slot %1"
                     " to an existing OneBox.").arg( slot ) );
                 goto instruct;
@@ -541,7 +556,7 @@ instruct:
         }
     }
 #else
-    Q_UNUSED( slVers )
+    Q_UNUSED( R )
 #endif
 
     return true;
@@ -616,17 +631,28 @@ int CimCfg::ImProbeTable::nQualStreamsThisSlot( int slot ) const
 
     for( int i = 0, n = iprb2dat.size(); i < n; ++i ) {
 
-        if( get_iProbe( i ).slot == slot )
+        if( get_iProbe( i ).adr.slot == slot )
             ++ns;
     }
 
     for( int i = 0, n = iobx2dat.size(); i < n; ++i ) {
 
-        if( get_iOneBox( i ).slot == slot )
+        if( get_iOneBox( i ).adr.slot == slot )
             ++ns;
     }
 
     return ns;
+}
+
+
+bool CimCfg::ImProbeTable::isAnyQuadBase() const
+{
+    for( int ip = 0, np = nSelProbes(); ip < np; ++ip ) {
+        if( get_iProbe( ip ).isQuadBase() )
+            return true;
+    }
+
+    return false;
 }
 
 
@@ -766,6 +792,12 @@ void CimCfg::ImProbeTable::loadProbeTable()
 
     int np = settings.value( "nrows", 0 ).toInt();
 
+#ifndef HAVE_IMEC
+    // simulate PXI device
+    if( !np )
+        np = 4;
+#endif
+
     probes.resize( np );
 
     for( int i = 0; i < np; ++i )
@@ -839,7 +871,7 @@ void CimCfg::ImProbeTable::toGUI( QTableWidget *T ) const
             ti->setFlags( Qt::NoItemFlags );
         }
 
-        ti->setText( QString::number( P.slot ) );
+        ti->setText( QString::number( P.adr.slot ) );
 
         // ----
         // Port
@@ -852,7 +884,7 @@ void CimCfg::ImProbeTable::toGUI( QTableWidget *T ) const
         }
 
         if( P.isProbe() )
-            ti->setText( QString::number( P.port ) );
+            ti->setText( QString::number( P.adr.port ) );
         else
             ti->setText( "XIO" );
 
@@ -884,7 +916,7 @@ void CimCfg::ImProbeTable::toGUI( QTableWidget *T ) const
         }
 
         if( P.isProbe() )
-            ti->setText( QString::number( P.dock ) );
+            ti->setText( QString::number( P.adr.dock ) );
 
         // --
         // SN
@@ -1010,7 +1042,7 @@ void CimCfg::ImProbeTable::fromGUI( QTableWidget *T )
 
         ti  = T->item( i, TBL_SLOT );
         val = ti->text().toUInt( &ok );
-        P.slot = (ok ? val : -1);
+        P.adr.slot = (ok ? val : -1);
 
         // ----
         // Port
@@ -1019,7 +1051,7 @@ void CimCfg::ImProbeTable::fromGUI( QTableWidget *T )
         if( P.isProbe() ) {
             ti  = T->item( i, TBL_PORT );
             val = ti->text().toUInt( &ok );
-            P.port = (ok ? val : -1);
+            P.adr.port = (ok ? val : -1);
         }
 
         // ----
@@ -1037,10 +1069,10 @@ void CimCfg::ImProbeTable::fromGUI( QTableWidget *T )
         if( P.isProbe() ) {
             ti  = T->item( i, TBL_DOCK );
             val = ti->text().toUInt( &ok );
-            P.dock = (ok ? val : -1);
+            P.adr.dock = (ok ? val : -1);
         }
         else
-            P.dock = 1;
+            P.adr.dock = 1;
 
         // --
         // SN
@@ -1106,7 +1138,7 @@ void CimCfg::ImProbeTable::fromGUI( QTableWidget *T )
         // ----------
 
         if( P.enab )
-            setEnabled.store( P.slot, P.port, P.dock );
+            setEnabled.store( P.adr );
     }
 }
 
@@ -1226,6 +1258,7 @@ void CimCfg::PrbAll::loadSettings( QSettings &S )
     srAtDetect      = S.value( "imSRAtDetect", true ).toBool();
     psbAtDetect     = S.value( "imPSBAtDetect", true ).toBool();
     lowLatency      = S.value( "imLowLatency", false ).toBool();
+    vigilant        = S.value( "imVigilant", false ).toBool();
     trgRising       = S.value( "imTrgRising", true ).toBool();
     isSvyRun        = false;
     qf_on           = S.value( "imQfOn", true ).toBool();
@@ -1244,6 +1277,7 @@ void CimCfg::PrbAll::saveSettings( QSettings &S ) const
     S.setValue( "imSRAtDetect", srAtDetect );
     S.setValue( "imPSBAtDetect", psbAtDetect );
     S.setValue( "imLowLatency", lowLatency );
+    S.setValue( "imVigilant", vigilant );
     S.setValue( "imTrgRising", trgRising );
     S.setValue( "imQfOn", qf_on );
 }
@@ -1329,26 +1363,26 @@ void CimCfg::PrbEach::deriveChanCounts()
 // - nAP channels (parameter)
 //
 // Derive:
-// - stdbyBits
+// - userStdbyBits
 //
 // Return true if stdbyStr format OK.
 //
-bool CimCfg::PrbEach::deriveStdbyBits( QString &err, int nAP, int ip )
+bool CimCfg::PrbEach::deriveUserStdbyBits( QString &err, int nAP, int ip )
 {
     err.clear();
 
     if( stdbyStr.isEmpty() )
-        stdbyBits.fill( false, nAP );
+        userStdbyBits.fill( false, nAP );
     else if( Subset::isAllChansStr( stdbyStr ) ) {
 
         stdbyStr = "all";
-        Subset::defaultBits( stdbyBits, nAP );
+        Subset::defaultBits( userStdbyBits, nAP );
     }
-    else if( Subset::rngStr2Bits( stdbyBits, stdbyStr ) ) {
+    else if( Subset::rngStr2Bits( userStdbyBits, stdbyStr ) ) {
 
-        stdbyStr = Subset::bits2RngStr( stdbyBits );
+        stdbyStr = Subset::bits2RngStr( userStdbyBits );
 
-        if( stdbyBits.size() > nAP ) {
+        if( userStdbyBits.size() > nAP ) {
             err = QString(
                     "Imec %1: Bad-channel string includes channels"
                     " outside range [0..%2].")
@@ -1358,7 +1392,7 @@ bool CimCfg::PrbEach::deriveStdbyBits( QString &err, int nAP, int ip )
         }
 
         // in case smaller
-        stdbyBits.resize( nAP );
+        userStdbyBits.resize( nAP );
     }
     else {
         err = QString(
@@ -1368,6 +1402,45 @@ bool CimCfg::PrbEach::deriveStdbyBits( QString &err, int nAP, int ip )
     }
 
     return true;
+}
+
+
+void CimCfg::PrbEach::clrImroStdbyBits()
+{
+    imroStdbyBits.fill( 0, roTbl->nAP() + roTbl->nSY() );
+}
+
+
+// Set imroStdbyBits according to imro channels on bad shanks.
+// Return QSet of referenced bad shanks.
+//
+QSet<int> CimCfg::PrbEach::setImroStdbyBits( uint8_t sr_mask )
+{
+    QSet<int>   badShanks;
+
+    clrImroStdbyBits();
+
+    for( int ic = 0, nC = roTbl->nAP(); ic < nC; ++ic ) {
+        int cl, rw, sh = roTbl->elShankColRow( cl, rw, ic );
+        if( !(sr_mask & (1 << sh)) ) {
+            imroStdbyBits.setBit( ic );
+            badShanks.insert( sh );
+        }
+    }
+
+    return badShanks;
+}
+
+
+QBitArray CimCfg::PrbEach::stdbyBits( bool justUser ) const
+{
+    return (justUser ? userStdbyBits : userStdbyBits | imroStdbyBits);
+}
+
+
+QBitArray CimCfg::PrbEach::saveBits( bool exclBad ) const
+{
+    return (exclBad ? sns.saveBits & ~imroStdbyBits : sns.saveBits);
 }
 
 
@@ -1389,9 +1462,9 @@ void CimCfg::PrbEach::justLFBits(
 }
 
 
-void CimCfg::PrbEach::apSaveBits( QBitArray &apBits ) const
+void CimCfg::PrbEach::apSaveBits( QBitArray &apBits, bool exclBad ) const
 {
-    justAPBits( apBits, sns.saveBits );
+    justAPBits( apBits, saveBits( exclBad ) );
 }
 
 
@@ -1401,10 +1474,10 @@ void CimCfg::PrbEach::lfSaveBits( QBitArray &lfBits ) const
 }
 
 
-int CimCfg::PrbEach::apSaveChanCount() const
+int CimCfg::PrbEach::apSaveChanCount( bool exclBad ) const
 {
     QBitArray   apBits;
-    apSaveBits( apBits );
+    apSaveBits( apBits, exclBad );
     return apBits.count( true );
 }
 
@@ -1498,7 +1571,7 @@ QString CimCfg::PrbEach::remoteGetGeomMap() const
         vC.push_back( ic );
 
     roTbl->toGeomMap_snsFileChans( G, vC, 0 );
-    G.andOutImStdby( stdbyBits, vC, 0 );
+    G.andOutImStdby( stdbyBits(), vC, 0 );
 
     s  = QString("head_partNumber=%1\n").arg( G.pn );
     s += QString("head_numShanks=%1\n").arg( G.ns );
@@ -1583,11 +1656,13 @@ double CimCfg::ObxEach::int16ToV( int i16 ) const
 
 void CimCfg::ObxEach::loadSettings( QSettings &S )
 {
-    range.rmax          = S.value( "obAiRangeMax", 5.0 ).toDouble();
+    range.rmax          = S.value( "obAiRangeMax", 10.0 ).toDouble();
     range.rmin          = -range.rmax;
     when                = S.value( "__when", QDateTime::currentDateTime().toString() ).toString();
-    uiXAStr             = S.value( "obXAChans", "0:11" ).toString();
+    uiXAStr             = S.value( "obXAChans", "0:7" ).toString();
     uiAOStr             = S.value( "obAOChans", "" ).toString();
+    uiA2DStr            = S.value( "obA2DThresh",
+                            "0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25" ).toString();
     isXD                = S.value( "obDigital", true ).toBool();
     sns.chanMapFile     = S.value( "obSnsChanMapFile", QString() ).toString();
     sns.uiSaveChanStr   = S.value( "obSnsSaveChanSubset", "all" ).toString();
@@ -1600,6 +1675,7 @@ void CimCfg::ObxEach::saveSettings( QSettings &S ) const
     S.setValue( "__when", when );
     S.setValue( "obXAChans", uiXAStr );
     S.setValue( "obAOChans", uiAOStr );
+    S.setValue( "obA2DThresh", uiA2DStr );
     S.setValue( "obDigital", isXD );
     S.setValue( "obSnsChanMapFile", sns.chanMapFile );
     S.setValue( "obSnsSaveChanSubset", sns.uiSaveChanStr );
@@ -1613,6 +1689,7 @@ QString CimCfg::ObxEach::remoteGetObxEach() const
     s  = QString("obAiRangeMax=%1\n").arg( range.rmax );
     s += QString("obXAChans=%1\n").arg( uiXAStr );
     s += QString("obAOChans=%1\n").arg( uiAOStr );
+    s += QString("obA2DThresh=%1\n").arg( uiA2DStr );
     s += QString("obDigital=%1\n").arg( isXD );
     s += QString("obSnsChanMapFile=%1\n").arg( sns.chanMapFile );
     s += QString("obSnsSaveChanSubset=%1\n").arg( sns.uiSaveChanStr );
@@ -1694,7 +1771,7 @@ void CimCfg::set_cfg_obxj_istr_data( const ImProbeTable &T )
     istr2isel.append( vAO_istr );
 
     for( int istr = 0, n = obxj.size(); istr < n; ++istr )
-        slot2istr[T.get_iOneBox( istr2isel[istr] ).slot] = istr;
+        slot2istr[T.get_iOneBox( istr2isel[istr] ).adr.slot] = istr;
 }
 
 
@@ -1754,7 +1831,7 @@ void CimCfg::saveSettings( QSettings &S ) const
 }
 
 
-bool CimCfg::isBSSupported( int slot )
+bool CimCfg::isBSSupported4( int slot )
 {
 #ifdef HAVE_IMEC
     firmware_Info   bs_inf, bsc_inf;
@@ -1773,6 +1850,7 @@ bool CimCfg::isBSSupported( int slot )
 void CimCfg::closeAllBS( bool report )
 {
 #ifdef HAVE_IMEC
+
     if( report ) {
         QString s = "Manually closing hardware; about 4 seconds...";
         Systray() << s;
@@ -1801,7 +1879,7 @@ void CimCfg::closeAllBS( bool report )
 
     for( int slot = imSlotMin; slot < imSlotPhyLim; ++slot ) {
 
-        if( isBSSupported( slot ) &&
+        if( isBSSupported4( slot ) &&
             SUCCESS == np_getDeviceInfo( slot, BS ) ) {
 
             np_closeBS( slot );
@@ -1826,7 +1904,7 @@ void CimCfg::closeAllBS( bool report )
 #define DBG 0
 
 bool CimCfg::detect(
-    QStringList             &slVers,
+    ERRLVL                  &R,
     QStringList             &slBIST,
     QVector<int>            &vHSpsv,
     QVector<int>            &vHS20,
@@ -1841,8 +1919,13 @@ bool CimCfg::detect(
 Log()<<"[[ Start Detect";
 guiBreathe();
 #endif
-    T.init();
-    slVers.clear();
+
+    if( R.isRemote() )
+        ;   // preserve cmdSrvSelectsDevices() passive (pn, sn)
+    else
+        T.init();
+
+    R.sl->clear();
     slBIST.clear();
     vHSpsv.clear();
     vHS20.clear();
@@ -1854,24 +1937,24 @@ guiBreathe();
 // slot real if running any real probe
     for( int ip = 0, np = T.nSelProbes(); ip < np; ++ip ) {
         const ImProbeDat    &P = T.get_iProbe( ip );
-        if( !T.simprb.isSimProbe( P.slot, P.port, P.dock ) )
-            T.simprb.addHwrSlot( P.slot );
+        if( !T.simprb.isSimProbe( P.adr ) )
+            T.simprb.addHwrSlot( P.adr.slot );
     }
 
 // slot real if running obx
     for( int ip = 0, np = T.nSelOneBox(); ip < np; ++ip )
-        T.simprb.addHwrSlot( T.get_iOneBox( ip ).slot );
+        T.simprb.addHwrSlot( T.get_iOneBox( ip ).adr.slot );
 
 // check ftdi if using OneBox
     if( T.anySlotUSBType() ) {
         QString ftdi;
         if( !ftdiCheck( ftdi, true ) ) {
-            slVers.append( ftdi );
+            R.app_put( ftdi );
             return false;
         }
     }
 
-    if( !T.mapObxSlots( slVers ) )
+    if( !T.mapObxSlots( R ) )
         return false;
 #if DBG
 Log()<<"  Slots mapped";
@@ -1882,7 +1965,7 @@ guiBreathe();
 Log()<<"[ Start detect_API";
 guiBreathe();
 #endif
-    detect_API( slVers, T );
+    detect_API( *R.sl, T );
 #if DBG
 Log()<<"End detect_API ]";
 guiBreathe();
@@ -1892,7 +1975,7 @@ guiBreathe();
 Log()<<"[ Start detect_Slots";
 guiBreathe();
 #endif
-    bool    ok = detect_slots( slVers, T );
+    bool    ok = detect_slots( R, T );
 #if DBG
 Log()<<"End detect_Slots ]";
 guiBreathe();
@@ -1905,7 +1988,7 @@ Log()<<"[ Start detect_Headstages";
 guiBreathe();
 #endif
     if( ok )
-        ok = detect_headstages( slVers, qbMap, vHSpsv, vHS20, T );
+        ok = detect_headstages( R, qbMap, vHSpsv, vHS20, T );
 #if DBG
 Log()<<"End detect_Headstages ]";
 guiBreathe();
@@ -1916,7 +1999,7 @@ Log()<<"[ Start detect_Probes";
 guiBreathe();
 #endif
     if( ok )
-        ok = detect_probes( slVers, slBIST, qbMap, vHSpsv, T, srCheck, psbCheck );
+        ok = detect_probes( R, slBIST, qbMap, vHSpsv, T, srCheck, psbCheck );
 #if DBG
 Log()<<"End detect_Probes ]";
 guiBreathe();
@@ -1934,17 +2017,15 @@ guiBreathe();
 #endif
 
 #ifdef HAVE_IMEC
-// @@@ FIX closeAllBS is preferred but disrupts OneBox mapping
-//    closeAllBS( false );
     for( int is = 0, ns = T.nSelSlots(); is < ns; ++is ) {
         int slot = T.getEnumSlot( is );
         if( !T.simprb.isSimSlot( slot ) )
             np_closeBS( slot );
     }
-#endif
+#endif  // HAVE_IMEC
 
 #if DBG
-Log()<<"  np_closeBS all slots";
+Log()<<"  close all slots";
 Log()<<"End Detect ]]";
 guiBreathe();
 #endif
@@ -1958,15 +2039,13 @@ void CimCfg::detect_API(
 {
 #ifdef HAVE_IMEC
     char vers[64];
-
     np_getAPIVersionFull( vers, sizeof(vers) );
-
     T.api = vers;
 #else
     T.api = "0.0";
 #endif
 #if DBG
-Log()<<"  np_getAPIVersion done";
+Log()<<"  detect API versions done";
 guiBreathe();
 #endif
 
@@ -1975,7 +2054,7 @@ guiBreathe();
 
 
 bool CimCfg::detect_slots(
-    QStringList             &slVers,
+    ERRLVL                  &R,
     ImProbeTable            &T )
 {
     QStringList bs_bsc;
@@ -1984,38 +2063,85 @@ bool CimCfg::detect_slots(
 
         ImSlotVers  V;
         int         slot = T.getEnumSlot( is );
+        bool        sim = false,
+                    ok  = true;
 #if DBG
 Log()<<"start slot "<<slot;
 guiBreathe();
 #endif
 
+        // ------
+        // Gather
+        // ------
+
         if( T.simprb.isSimSlot( slot ) ) {
-            detect_simSlot( slVers, T, slot );
-            continue;
+            detect_simSlot( V );
+            sim = true;
+        }
+        else if( 0 )
+            ;
+        else {
+            ok = detect_slot4_type( R, T, slot );
+            ok = ok && detect_slot4_openBS( R, slot );
+            ok = ok && detect_slot4_BSFW( R, V, slot );
+            ok = ok && detect_slot4_BSC_hID( R, V, slot );
+            ok = ok && detect_slot4_BSCFW( R, T, V, slot );
         }
 
-        if( !detect_slot_type( slVers, T, slot ) )
+        // ------
+        // Report
+        // ------
+
+        if( !V.bsfw.isEmpty() ) {
+            R.append(
+            QString("BS(slot %1) firmware version %2")
+            .arg( slot ).arg( V.bsfw ) );
+        }
+        if( !V.bscpn.isEmpty() ) {
+            R.append(
+            QString("BSC(slot %1) part number %2")
+            .arg( slot ).arg( V.bscpn ) );
+        }
+        if( V.bsctech != -1 ) {
+            R.append(
+            QString("BSC(slot %1) tech %2")
+            .arg( slot ).arg( IMROTbl::strTech( V.bsctech ) ) );
+        }
+        if( !V.bscsn.isEmpty() ) {
+            R.append(
+            QString("BSC(slot %1) serial number %2")
+            .arg( slot ).arg( V.bscsn ) );
+        }
+        if( !V.bschw.isEmpty() ) {
+            R.append(
+            QString("BSC(slot %1) hardware version %2")
+            .arg( slot ).arg( V.bschw ) );
+        }
+        if( !V.bscfw.isEmpty() ) {
+            R.append(
+            QString("BSC(slot %1) firmware version %2")
+            .arg( slot ).arg( V.bscfw ) );
+        }
+
+        if( sim )
+            goto addV;
+        if( !ok )
             return false;
 
-        if( !detect_slot_openBS( slVers, slot ) )
-            return false;
+        // ----
+        // Tech
+        // ----
 
-        if( !detect_slot_BSFW( slVers, V, slot ) )
-            return false;
-
-        if( !detect_slot_BSC_hID( slVers, V, slot ) )
-            return false;
-
-        if( !detect_slot_BSCFW( slVers, T, V, slot ) )
-            return false;
-
+#ifdef HAVE_IMEC
         if( T.getSlotType( slot ) == NPPlatform_PXI )
             IMROTbl::bscCheckTech( bs_bsc, V.bsfw, V.bscfw, V.bsctech, slot );
+#endif
 
         // -------------
         // Add map entry
         // -------------
 
+addV:
         T.slot2Vers[slot] = V;
     }
 
@@ -2025,13 +2151,13 @@ guiBreathe();
 
 #ifdef HAVE_IMEC
     if( bs_bsc.size() ) {
-
-        slVers.append("");
-        slVers.append("ERROR: Wrong IMEC Firmware Version(s) ---");
+        R.put("Wrong PXI firmware version(s); do manual 'Detect'");
+        R.append("");
+        R.append("ERROR: Wrong IMEC Firmware Version(s) ---");
         foreach( const QString &s, bs_bsc )
-            slVers.append( s );
-        slVers.append("(1) Select menu item 'Tools/Update Imec PXIe Firmware'.");
-        slVers.append("(2) Read the help for that dialog.");
+            R.append( s );
+        R.append("(1) Select menu item 'Tools/Update Imec PXIe Firmware'.");
+        R.append("(2) Read the help for that dialog.");
         return false;
     }
 #endif
@@ -2040,8 +2166,8 @@ guiBreathe();
 }
 
 
-bool CimCfg::detect_slot_type(
-    QStringList             &slVers,
+bool CimCfg::detect_slot4_type(
+    ERRLVL                  &R,
     ImProbeTable            &T,
     int                     slot )
 {
@@ -2050,20 +2176,24 @@ bool CimCfg::detect_slot_type(
     NP_ErrorCode    err = np_getDeviceInfo( slot, &bs );
 
     if( err != SUCCESS ) {
-        slVers.append(
+        R.app_put(
             QString("IMEC getDeviceInfo(slot %1)%2")
             .arg( slot ).arg( makeErrorString( err ) ) );
-        slVers.append(
+        R.app_put(
             "Use 'Configure Slots' (above the table)"
             " to check your slot assignments." );
         return false;
     }
 
     T.setSlotType( slot, bs.platformid );
+#else
+    Q_UNUSED( R )
+    Q_UNUSED( T )
+    Q_UNUSED( slot )
 #endif
 
 #if DBG
-Log()<<"  np_getDeviceInfo done";
+Log()<<"  detect slot type done";
 guiBreathe();
 #endif
 
@@ -2071,25 +2201,28 @@ guiBreathe();
 }
 
 
-bool CimCfg::detect_slot_openBS(
-    QStringList             &slVers,
+bool CimCfg::detect_slot4_openBS(
+    ERRLVL                  &R,
     int                     slot )
 {
 #ifdef HAVE_IMEC
     NP_ErrorCode    err = np_openBS( slot );
 
     if( err != SUCCESS ) {
-        slVers.append(
+        R.app_put(
             QString("IMEC openBS(slot %1)%2")
             .arg( slot ).arg( makeErrorString( err ) ) );
-        slVers.append(
-            "Check {slot,port} assignments, connections and power." );
+        R.app_put(
+            "Check (slot,port) assignments, connections and power." );
         return false;
     }
+#else
+    Q_UNUSED( R )
+    Q_UNUSED( slot )
 #endif
 
 #if DBG
-Log()<<"  np_openBS done";
+Log()<<"  openBS done";
 guiBreathe();
 #endif
 
@@ -2097,8 +2230,8 @@ guiBreathe();
 }
 
 
-bool CimCfg::detect_slot_BSFW(
-    QStringList             &slVers,
+bool CimCfg::detect_slot4_BSFW(
+    ERRLVL                  &R,
     ImSlotVers              &V,
     int                     slot )
 {
@@ -2107,7 +2240,7 @@ bool CimCfg::detect_slot_BSFW(
     NP_ErrorCode    err = np_bs_getFirmwareInfo( slot, &info );
 
     if( err != SUCCESS ) {
-        slVers.append(
+        R.app_put(
             QString("IMEC bs_getFirmwareInfo(slot %1)%2")
             .arg( slot ).arg( makeErrorString( err ) ) );
         return false;
@@ -2116,15 +2249,13 @@ bool CimCfg::detect_slot_BSFW(
     V.bsfw = QString("%1.%2.%3")
                 .arg( info.major ).arg( info.minor ).arg( info.build );
 #else
+    Q_UNUSED( R )
+    Q_UNUSED( slot )
     V.bsfw = "0.0.0";
 #endif
 
-    slVers.append(
-        QString("BS(slot %1) firmware version %2")
-        .arg( slot ).arg( V.bsfw ) );
-
 #if DBG
-Log()<<"  np_bs_getFirmwareInfo done";
+Log()<<"  detect basestation FW done";
 guiBreathe();
 #endif
 
@@ -2132,8 +2263,8 @@ guiBreathe();
 }
 
 
-bool CimCfg::detect_slot_BSC_hID(
-    QStringList             &slVers,
+bool CimCfg::detect_slot4_BSC_hID(
+    ERRLVL                  &R,
     ImSlotVers              &V,
     int                     slot )
 {
@@ -2142,7 +2273,7 @@ bool CimCfg::detect_slot_BSC_hID(
     NP_ErrorCode    err = np_getBSCHardwareID( slot, &hID );
 
     if( err != SUCCESS ) {
-        slVers.append(
+        R.app_put(
             QString("IMEC getBSCHardwareID(slot %1)%2")
             .arg( slot ).arg( makeErrorString( err ) ) );
         return false;
@@ -2154,12 +2285,10 @@ bool CimCfg::detect_slot_BSC_hID(
 
     V.bscpn = hID.ProductNumber;
 #else
+    Q_UNUSED( R )
+    Q_UNUSED( slot )
     V.bscpn = "sim";
 #endif
-
-    slVers.append(
-        QString("BSC(slot %1) part number %2")
-        .arg( slot ).arg( V.bscpn ) );
 
 // ----
 // Tech
@@ -2171,10 +2300,6 @@ bool CimCfg::detect_slot_BSC_hID(
     V.bsctech = t_tech_sim;
 #endif
 
-    slVers.append(
-        QString("BSC(slot %1) tech %2")
-        .arg( slot ).arg( IMROTbl::strTech( V.bsctech ) ) );
-
 // -----
 // BSCSN
 // -----
@@ -2184,10 +2309,6 @@ bool CimCfg::detect_slot_BSC_hID(
 #else
     V.bscsn = "0";
 #endif
-
-    slVers.append(
-        QString("BSC(slot %1) serial number %2")
-        .arg( slot ).arg( V.bscsn ) );
 
 // -----
 // BSCHW
@@ -2199,12 +2320,8 @@ bool CimCfg::detect_slot_BSC_hID(
     V.bschw = "0.0";
 #endif
 
-    slVers.append(
-        QString("BSC(slot %1) hardware version %2")
-        .arg( slot ).arg( V.bschw ) );
-
 #if DBG
-Log()<<"  np_getBSCHardwareID done";
+Log()<<"  detect bs hardware done";
 guiBreathe();
 #endif
 
@@ -2212,8 +2329,8 @@ guiBreathe();
 }
 
 
-bool CimCfg::detect_slot_BSCFW(
-    QStringList             &slVers,
+bool CimCfg::detect_slot4_BSCFW(
+    ERRLVL                  &R,
     ImProbeTable            &T,
     ImSlotVers              &V,
     int                     slot )
@@ -2227,7 +2344,7 @@ bool CimCfg::detect_slot_BSCFW(
         err = np_bsc_getFirmwareInfo( slot, &info );
 
         if( err != SUCCESS ) {
-            slVers.append(
+            R.app_put(
                 QString("IMEC bsc_getFirmwareInfo(slot %1)%2")
                 .arg( slot ).arg( makeErrorString( err ) ) );
             return false;
@@ -2242,7 +2359,7 @@ bool CimCfg::detect_slot_BSCFW(
         err = np_ob_getFirmwareInfo( slot, &info );
 
         if( err != SUCCESS ) {
-            slVers.append(
+            R.app_put(
                 QString("IMEC ob_getFirmwareInfo(slot %1)%2")
                 .arg( slot ).arg( makeErrorString( err ) ) );
             return false;
@@ -2253,15 +2370,14 @@ bool CimCfg::detect_slot_BSCFW(
                     .arg( info.build );
     }
 #else
+    Q_UNUSED( R )
+    Q_UNUSED( T )
+    Q_UNUSED( slot )
     V.bscfw = "0.0.0";
 #endif
 
-    slVers.append(
-        QString("BSC(slot %1) firmware version %2")
-        .arg( slot ).arg( V.bscfw ) );
-
 #if DBG
-Log()<<"  np_bsc_getFirmwareInfo done";
+Log()<<"  detect bsc firmware done";
 guiBreathe();
 #endif
 
@@ -2269,40 +2385,14 @@ guiBreathe();
 }
 
 
-void CimCfg::detect_simSlot(
-    QStringList             &slVers,
-    ImProbeTable            &T,
-    int                     slot )
+void CimCfg::detect_simSlot( ImSlotVers &V )
 {
-    ImSlotVers  V;
-
     V.bsfw      = "0.0.0";
     V.bscpn     = "sim";
     V.bscsn     = "0";
     V.bschw     = "0.0";
     V.bscfw     = "0.0.0";
     V.bsctech   = t_tech_sim;
-
-    slVers.append(
-        QString("BS(slot %1) firmware version %2")
-        .arg( slot ).arg( V.bsfw ) );
-    slVers.append(
-        QString("BSC(slot %1) part number %2")
-        .arg( slot ).arg( V.bscpn ) );
-    slVers.append(
-        QString("BSC(slot %1) tech %2")
-        .arg( slot ).arg( IMROTbl::strTech( V.bsctech ) ) );
-    slVers.append(
-        QString("BSC(slot %1) serial number %2")
-        .arg( slot ).arg( V.bscsn ) );
-    slVers.append(
-        QString("BSC(slot %1) hardware version %2")
-        .arg( slot ).arg( V.bschw ) );
-    slVers.append(
-        QString("BSC(slot %1) firmware version %2")
-        .arg( slot ).arg( V.bscfw ) );
-
-    T.slot2Vers[slot] = V;
 }
 
 
@@ -2312,6 +2402,7 @@ void CimCfg::detect_simSlot(
 //
 // Return true if plug-type 2,4.
 //
+#ifdef HAVE_IMEC
 static bool qbAdd(
     QMap<int,QString>   &M,
     int                 slot,
@@ -2339,263 +2430,91 @@ static bool qbAdd(
 
     return is24;
 }
+#endif
 
 
 bool CimCfg::detect_headstages(
-    QStringList             &slVers,
+    ERRLVL                  &R,
     QMap<int,QString>       &qbMap,
     QVector<int>            &vHSpsv,
     QVector<int>            &vHS20,
     ImProbeTable            &T )
 {
-#ifdef HAVE_IMEC
-    NP_ErrorCode    err;
-    HardwareID      hID;
-#else
-    Q_UNUSED( qbMap )
-    Q_UNUSED( vHSpsv )
-    Q_UNUSED( vHS20 )
-#endif
-
-// -------------------
-// Identify headstages
-// -------------------
-
     for( int ip = 0, np = T.nSelProbes(); ip < np; ++ip ) {
 
         ImProbeDat  &P = T.mod_iProbe( ip );
-        QString     techMsg;
-#ifdef XX_HAVE_IMEC
-        bool        isHS;
-#endif
+        bool        ok = true;
+
 #if DBG
 Log()<<"headstage: start probe "<<ip;
 guiBreathe();
 #endif
 
-        // ----------
-        // Simulated?
-        // ----------
+        // ----------------
+        // Dock-2 <- Dock-1
+        // ----------------
 
-        if( T.simprb.isSimProbe( P.slot, P.port, P.dock ) )
+        if( P.adr.dock == 2 && ip > 0 ) {
+            const ImProbeDat    &Q = T.get_iProbe( ip - 1 );
+            if( P.adr.eq_sp( Q.adr ) ) {
+                P.hspn = Q.hspn;
+                P.hssn = Q.hssn;
+                P.hshw = Q.hshw;
+                P.hsfw = Q.hsfw;
+                continue;
+            }
+        }
+
+        // ------
+        // Gather
+        // ------
+
+        if( T.simprb.isSimProbe( P.adr ) )
             continue;
 
-        // ----------------------------------
-        // @@@ Experiment to fix NXT timeouts
-        // ----------------------------------
+        if( 0 )
+            ;
+        else
+            ok = detect_headstage4( R, qbMap, vHSpsv, vHS20, T, ip );
 
-#if 0
-        if( T.slot2Vers[P.slot].bsctech == t_tech_nxt ) {
+        // ------
+        // Report
+        // ------
 
-            HardwareID  H;
-            np_closeBS( P.slot );
-            np_openBS( P.slot );
-        //    Log()<<np_getProbeHardwareID(P.slot, P.port, 1, &H);
-            Log()<<np_getFlexHardwareID(P.slot, P.port, 1, &H);
-
-            np_closeBS( P.slot );
-            np_openBS( P.slot );
-        //    Log()<<np_getProbeHardwareID(P.slot, P.port, 1, &H);
-            Log()<<np_getFlexHardwareID(P.slot, P.port, 1, &H);
+        if( !P.hspn.isEmpty() ) {
+            R.append(
+            QString("HS(%1) part number %2")
+            .arg( P.adr.tx_sp() ).arg( P.hspn ) );
         }
-#endif
-
-        // ----
-        // isHS
-        // ----
-
-#ifdef XX_HAVE_IMEC
-        err = np_detectHeadStage( P.slot, P.port, &isHS );
-
-        if( err != SUCCESS ) {
-            slVers.append(
-                QString("IMEC np_detectHeadStage(slot %1, port %2)%3")
-                .arg( P.slot ).arg( P.port )
-                .arg( makeErrorString( err ) ) );
-            return false;
+        if( !P.hshw.isEmpty() ) {
+            R.append(
+            QString("HS(%1) hardware version %2")
+            .arg( P.adr.tx_sp() ).arg( P.hshw ) );
+        }
+        if( !P.hsfw.isEmpty() ) {
+            R.append(
+            QString("HS(%1) firmware version %2")
+            .arg( P.adr.tx_sp() ).arg( P.hsfw ) );
         }
 
-        if( !isHS ) {
-            slVers.append("");
-            slVers.append(QString("No headstage at (slot %1, port %2)").arg( P.slot ).arg( P.port ));
-            slVers.append("Only check boxes for hardware you intend to run.");
-            return false;
-        }
-#endif
+        if( ok ) {
 
-        // ----
-        // HSPN
-        // ----
+            // ----
+            // Tech
+            // ----
 
-#ifdef HAVE_IMEC
-        err = np_getHeadstageHardwareID( P.slot, P.port, &hID );
+            QString techMsg =
+                IMROTbl::hsCompatTech(
+                    IMROTbl::hspnToTech( P.hspn ),
+                    T.slot2Vers[P.adr.slot].bsctech, P.adr );
 
-        if( err != SUCCESS ) {
-            slVers.append(
-                QString("IMEC getHeadstageHardwareID(slot %1, port %2)%3")
-                .arg( P.slot ).arg( P.port )
-                .arg( makeErrorString( err ) ) );
-            if( err == NO_LINK ) {
-                slVers.append("");
-                slVers.append("Only check boxes for hardware you intend to run. If you indeed plugged");
-                slVers.append("something in here, error 44 DOES NOT mean the headstage is bad. Rather,");
-                slVers.append("there is a poor connection somewhere on the path from the port to the probe flex.");
-                slVers.append("Top things to try:");
-                slVers.append(" 1. Reconnect flex to headstage firmly and squarely; try several times.");
-                slVers.append(" 2. Try different pairing of probe/headstage for better mechanical fit.");
-                slVers.append(" 3. Try different 5-meter cable.");
-            }
-            else if( err == TIMEOUT ) {
-                slVers.append("");
-                slVers.append("Error 8 will occur if you detect with a headstage tester attached.");
-                slVers.append("Use the headstage test dongle only with command: Tools/HST.");
-            }
-            return false;
-        }
-
-        // ----
-        // Tech
-        // ----
-
-        QString prod(hID.ProductNumber);
-
-        techMsg =
-            IMROTbl::hsCompatTech(
-                IMROTbl::hspnToTech( prod ),
-                T.slot2Vers[P.slot].bsctech,
-                P.slot, P.port );
-
-        if( !techMsg.isEmpty() ) {
-            slVers.append( techMsg );
-            return false;
-        }
-
-        // -------------------------------
-        // Test for NHP 128-channel analog
-        // -------------------------------
-
-        if( prod == "NPNH_HS_30" || prod == "NPNH_HS_31" ) {
-
-            if( vHSpsv.isEmpty() )
-                vHSpsv.push_back( ip );
-            else {
-
-                const ImProbeDat    &Z = T.get_iProbe( vHSpsv[vHSpsv.size() - 1] );
-
-                if( Z.slot != P.slot || Z.port != P.port )
-                    vHSpsv.push_back( ip );
-            }
-        }
-
-        // ---------------------------
-        // Record Quad-probe plug-type
-        // ---------------------------
-
-        else if( qbAdd( qbMap, P.slot, P.port, prod ) )
-            continue;
-
-        P.hspn = prod;
-#else
-        P.hspn = "sim";
-#endif
-#if DBG
-Log()<<"  headstage: np_getHeadstageHardwareID done";
-guiBreathe();
-#endif
-
-        slVers.append(
-            QString("HS(slot %1, port %2) part number %3")
-            .arg( P.slot ).arg( P.port ).arg( P.hspn ) );
-
-        // -----------
-        // Wrong dock?
-        // -----------
-
-        if( P.dock > 1 && P.nHSDocks() == 1 ) {
-            slVers.append(
-                QString("SpikeGLX nHSDocks(slot %1, port %2, dock %3)"
-                " error 'Only select dock 1 with this head stage'.")
-                .arg( P.slot ).arg( P.port ).arg( P.dock ) );
-            return false;
-        }
-
-        // ----
-        // HSSN
-        // ----
-
-#ifdef HAVE_IMEC
-        P.hssn = hID.SerialNumber;
-#else
-        P.hssn = 0;
-#endif
-
-        // ----
-        // HSHW
-        // ----
-
-#ifdef HAVE_IMEC
-        P.hshw = QString("%1.%2").arg( hID.version_Major ).arg( hID.version_Minor );
-
-        // --------------------------
-        // HS20 (tests for no EEPROM)
-        // --------------------------
-
-        QString smaj(hID.version_Major), smin(hID.version_Minor);
-        bool    noEEPROM =
-                    (smaj == "" || smaj == "0" || smaj == "1") &&
-                    (smin == "" || smin == "0");
-
-        if( !P.hssn && noEEPROM ) {
-
-            if( vHS20.isEmpty() )
-                vHS20.push_back( ip );
-            else {
-
-                const ImProbeDat    &Z = T.get_iProbe( vHS20[vHS20.size() - 1] );
-
-                if( Z.slot != P.slot || Z.port != P.port )
-                    vHS20.push_back( ip );
-            }
-        }
-
-#else
-        P.hshw = "0.0";
-#endif
-#if DBG
-Log()<<"  headstage: vHS20 check done";
-guiBreathe();
-#endif
-
-        slVers.append(
-            QString("HS(slot %1, port %2) hardware version %3")
-            .arg( P.slot ).arg( P.port ).arg( P.hshw ) );
-
-        // ----
-        // HSFW
-        // ----
-
-        if( P.hspn.contains( "NXT" ) ) {
-
-            firmware_Info   info;
-
-            err = np_hs_getFirmwareInfo( P.slot, P.port, &info );
-
-            if( err != SUCCESS ) {
-                slVers.append(
-                    QString("IMEC hs_getFirmwareInfo(slot %1 port %2)%3")
-                    .arg( P.slot ).arg( P.port ).arg( makeErrorString( err ) ) );
+            if( !techMsg.isEmpty() ) {
+                R.app_put( techMsg );
                 return false;
             }
-
-            P.hsfw = QString("%1.%2.%3")
-                        .arg( info.major ).arg( info.minor ).arg( info.build );
         }
         else
-            P.hsfw = "0.0.0";
-
-        slVers.append(
-            QString("HS(slot %1, port %2) firmware version %3")
-            .arg( P.slot ).arg( P.port ).arg( P.hsfw ) );
+            return false;
     }
 
 // ------------------------
@@ -2615,15 +2534,15 @@ guiBreathe();
 
             if( ( v.contains( "1:1" ) && !v.contains( "2:2" )) ||
                 (!v.contains( "1:1" ) &&  v.contains( "2:2" )) ) {
-                slVers.append(
+                R.app_put(
                     QString("Quadbase error: Both plugs required(slot %1, ports (1,2))")
                     .arg( it.key() ) );
-                slVers.append("Always plug in both connectors {(1,2) or (3,4)} AND check the corresponding boxes.");
+                R.app_put("Always plug in both connectors {(1,2) or (3,4)} AND check the corresponding boxes.");
                 return false;
             }
 
             if( v.contains( "1:2" ) || v.contains( "2:1" ) ) {
-                slVers.append(
+                R.app_put(
                     QString("Quadbase error: Plugs reversed(slot %1, ports (1,2))")
                     .arg( it.key() ) );
                 return false;
@@ -2631,29 +2550,267 @@ guiBreathe();
 
             if( ( v.contains( "3:1" ) && !v.contains( "4:2" )) ||
                 (!v.contains( "3:1" ) &&  v.contains( "4:2" )) ) {
-                slVers.append(
+                R.app_put(
                     QString("Quadbase error: Both plugs required(slot %1, ports (3,4))")
                     .arg( it.key() ) );
-                slVers.append("Always plug in both connectors {(1,2) or (3,4)} AND check the corresponding boxes.");
+                R.app_put("Always plug in both connectors {(1,2) or (3,4)} AND check the corresponding boxes.");
                 return false;
             }
 
             if( v.contains( "3:2" ) || v.contains( "4:1" ) ) {
-                slVers.append(
+                R.app_put(
                     QString("Quadbase error: Plugs reversed(slot %1, ports (3,4))")
                     .arg( it.key() ) );
                 return false;
             }
         }
     }
+#else
+    Q_UNUSED( qbMap )
+    Q_UNUSED( vHSpsv )
+    Q_UNUSED( vHS20 )
 #endif
 
     return true;
 }
 
 
+bool CimCfg::detect_headstage4(
+    ERRLVL                  &R,
+    QMap<int,QString>       &qbMap,
+    QVector<int>            &vHSpsv,
+    QVector<int>            &vHS20,
+    ImProbeTable            &T,
+    int                     ip )
+{
+#ifdef HAVE_IMEC
+    NP_ErrorCode    err;
+    HardwareID      hID;
+#else
+    Q_UNUSED( R )
+    Q_UNUSED( qbMap )
+    Q_UNUSED( vHSpsv )
+    Q_UNUSED( vHS20 )
+#endif
+
+    ImProbeDat  &P = T.mod_iProbe( ip );
+
+// ----------------------------------
+// @@@ Experiment to fix NP3 timeouts
+// ----------------------------------
+
+#if 0
+        if( T.slot2Vers[P.adr.slot].bsctech == t_tech_np3_pa ) {
+
+#if 0
+            HardwareID  H;
+            np_closeBS( P.adr.slot );
+            np_openBS( P.adr.slot );
+        //    Log()<<np_getProbeHardwareID( P.adr.slot, P.adr.port, 1, &H );
+            Log()<<np_getFlexHardwareID( P.adr.slot, P.adr.port, 1, &H );
+
+            np_closeBS( P.adr.slot );
+            np_openBS( P.adr.slot );
+        //    Log()<<np_getProbeHardwareID( P.adr.slot, P.adr.port, 1, &H );
+            Log()<<np_getFlexHardwareID( P.adr.slot, P.adr.port, 1, &H );
+#else
+            HardwareID      H;
+            NP_ErrorCode    res;
+            for( int itry = 1; itry <= 10; ++itry ) {
+                np_closeBS( P.adr.slot );
+                QThread::msleep( 1000 );
+                np_openBS( P.adr.slot );
+                QThread::msleep( 1000 );
+                res = np_getFlexHardwareID( P.adr.slot, P.adr.port, 1, &H );
+                Log()<<"detect ip try result "<<ip<<" "<<itry<<" "<<res;
+                if( res == Neuropixels::SUCCESS )
+                    break;
+                QThread::msleep( 200 );
+            }
+#endif
+        }
+#endif
+
+// ----
+// isHS
+// ----
+
+#ifdef XX_HAVE_IMEC
+    bool    isHS;
+    err = np_detectHeadStage( P.adr.slot, P.adr.port, &isHS );
+
+    if( err != SUCCESS ) {
+        R.app_put(
+            QString("IMEC np_detectHeadStage(%1)%2")
+            .arg( P.adr.tx_sp() ).arg( makeErrorString( err ) ) );
+        return false;
+    }
+
+    if( !isHS ) {
+        R.append("");
+        R.app_put(QString("No headstage at (%1)").arg( P.adr.tx_sp() ));
+        R.app_put("Only check boxes for hardware you intend to run.");
+        return false;
+    }
+#endif
+
+// ----
+// HSPN
+// ----
+
+#ifdef HAVE_IMEC
+    err = np_getHeadstageHardwareID( P.adr.slot, P.adr.port, &hID );
+
+    if( err != SUCCESS ) {
+        R.app_put(
+            QString("IMEC getHeadstageHardwareID(%1)%2")
+            .arg( P.adr.tx_sp() ).arg( makeErrorString( err ) ) );
+        if( err == NO_LINK ) {
+            R.append("");
+            R.append("Only check boxes for hardware you intend to run. If you indeed plugged");
+            R.append("something in here, error 44 DOES NOT mean the headstage is bad. Rather,");
+            R.append("there is a poor connection somewhere on the path from the port to the probe flex.");
+            R.append("Top things to try:");
+            R.append(" 1. Reconnect flex to headstage firmly and squarely; try several times.");
+            R.append(" 2. Try different pairing of probe/headstage for better mechanical fit.");
+            R.append(" 3. Try different 5-meter cable.");
+        }
+        else if( err == TIMEOUT ) {
+            R.append("");
+            R.append("Error 8 will occur if you detect with a headstage tester attached.");
+            R.append("Use the headstage test dongle only with command: Tools/HST.");
+        }
+        return false;
+    }
+
+// -------------------------------
+// Test for NHP 128-channel analog
+// -------------------------------
+
+    QString prod(hID.ProductNumber);
+
+    if( prod == "NPNH_HS_30" || prod == "NPNH_HS_31" ) {
+
+        if( vHSpsv.isEmpty() )
+            vHSpsv.push_back( ip );
+        else {
+
+            const PAddr&    Z =
+            T.get_iProbe( vHSpsv[vHSpsv.size() - 1] ).adr;
+
+            if( !Z.eq_sp( P.adr ) )
+                vHSpsv.push_back( ip );
+        }
+
+        if( R.isRemote() && P.pn.isEmpty() ) {
+            R.app_put(
+            QString("Passive PN missing for (%1)")
+            .arg( P.adr.tx_sp() ) );
+            return false;
+        }
+    }
+    else if( R.isRemote() && !P.pn.isEmpty() ) {
+        R.app_put(
+        QString("Passive PN %1 misassigned to (%2)")
+        .arg( P.pn ).arg( P.adr.tx_sp() ) );
+        return false;
+    }
+
+// ---------------------------
+// Record Quad-probe plug-type
+// ---------------------------
+
+    else if( qbAdd( qbMap, P.adr.slot, P.adr.port, prod ) )
+        return true;
+
+    P.hspn = prod;
+#else
+    P.hspn = "sim";
+#endif
+#if DBG
+Log()<<"  headstage: np_getHeadstageHardwareID done";
+guiBreathe();
+#endif
+
+// ----
+// HSSN
+// ----
+
+#ifdef HAVE_IMEC
+    P.hssn = hID.SerialNumber;
+#else
+    P.hssn = 0;
+#endif
+
+// ----
+// HSHW
+// ----
+
+#ifdef HAVE_IMEC
+    P.hshw = QString("%1.%2").arg( hID.version_Major ).arg( hID.version_Minor );
+
+// --------------------------
+// HS20 (tests for no EEPROM)
+// --------------------------
+
+    QString smaj(hID.version_Major), smin(hID.version_Minor);
+    bool    noEEPROM =
+                (smaj == "" || smaj == "0" || smaj == "1") &&
+                (smin == "" || smin == "0");
+
+    if( !P.hssn && noEEPROM ) {
+
+        if( vHS20.isEmpty() )
+            vHS20.push_back( ip );
+        else {
+
+            const PAddr&    Z =
+            T.get_iProbe( vHS20[vHS20.size() - 1] ).adr;
+
+            if( !Z.eq_sp( P.adr ) )
+                vHS20.push_back( ip );
+        }
+    }
+
+#else
+    P.hshw = "0.0";
+#endif
+#if DBG
+Log()<<"  headstage: vHS20 check done";
+guiBreathe();
+#endif
+
+// ----
+// HSFW
+// ----
+
+#ifdef HAVE_IMEC
+    if( P.hspn.contains( "NXT" ) ) {
+
+        firmware_Info   info;
+
+        err = np_hs_getFirmwareInfo( P.adr.slot, P.adr.port, &info );
+
+        if( err != SUCCESS ) {
+            R.app_put(
+                QString("IMEC hs_getFirmwareInfo(%1)%2")
+                .arg( P.adr.tx_sp() ).arg( makeErrorString( err ) ) );
+            return false;
+        }
+
+        P.hsfw = QString("%1.%2.%3")
+                    .arg( info.major ).arg( info.minor ).arg( info.build );
+    }
+    else
+#endif
+        P.hsfw = "0.0.0";
+
+    return true;
+}
+
+
 bool CimCfg::detect_probes(
-    QStringList             &slVers,
+    ERRLVL                  &R,
     QStringList             &slBIST,
     const QMap<int,QString> &qbMap,
     const QVector<int>      &vHSpsv,
@@ -2661,28 +2818,12 @@ bool CimCfg::detect_probes(
     bool                    srCheck,
     bool                    psbCheck )
 {
-#ifdef HAVE_IMEC
-    NP_ErrorCode    err;
-    HardwareID      hID;
-#else
-    Q_UNUSED( slVers )
-    Q_UNUSED( slBIST )
-    Q_UNUSED( qbMap )
-    Q_UNUSED( vHSpsv )
-    Q_UNUSED( doBIST )
-#endif
-
-// ------------------------
-// Identify flex and probes
-// ------------------------
-
     for( int ip = 0, np = T.nSelProbes(); ip < np; ++ip ) {
 
         ImProbeDat  &P = T.mod_iProbe( ip );
         QString     techMsg;
-#ifdef HAVE_IMEC
-        bool        isHSpsv = vHSpsv.contains( ip );
-#endif
+        bool        ok = true;
+
 #if DBG
 Log()<<"probe: start probe "<<ip;
 guiBreathe();
@@ -2692,9 +2833,9 @@ guiBreathe();
         // Simulated?
         // ----------
 
-        if( T.simprb.isSimProbe( P.slot, P.port, P.dock ) ) {
+        if( T.simprb.isSimProbe( P.adr ) ) {
 
-            if( !detect_simProbe( slVers, T, P ) )
+            if( !detect_simProbe( R, T, P ) )
                 return false;
 
             continue;
@@ -2707,153 +2848,77 @@ guiBreathe();
         if( P.hspn.isEmpty() )
             continue;
 
+        // -----------
+        // Wrong dock?
+        // -----------
+
+        if( P.adr.dock > 1 && P.nHSDocks() == 1 ) {
+            R.app_put(
+                QString("SpikeGLX nHSDocks(%1)"
+                " error 'Only select dock 1 with this head stage'.")
+                .arg( P.adr.tx_spd() ) );
+            return false;
+        }
+
         // ----------------------------------
         // Can't mix QB and other in PXI slot
         // ----------------------------------
 
-#ifdef HAVE_IMEC
-        if( T.isSlotPXIType( P.slot ) && qbMap.contains( P.slot ) ) {
+        if( T.isSlotPXIType( P.adr.slot ) && qbMap.contains( P.adr.slot ) ) {
 
-            if( P.hspn != "sim" && P.hspn != "NPM_HS_32" ) {
-                slVers.append(
-                    QString("Quadbase error: Mixed types(slot %1, port %2, dock %3)")
-                    .arg( P.slot ).arg( P.port ).arg( P.dock ) );
-                slVers.append("Can't mix quadbase(NP2020) and other types in PXI slot.");
+            int tech = IMROTbl::hspnToTech( P.hspn );
+
+            if( tech != t_tech_qb && tech != t_tech_sim ) {
+                R.app_put(
+                    QString("Quadbase error: Mixed types(%1)")
+                    .arg( P.adr.tx_spd() ) );
+                R.app_put("Can't mix quadbase(NP2020) and other types in PXI slot.");
                 return false;
             }
         }
-#endif
 
-        // ----
-        // FXPN
-        // ----
+        // ------
+        // Gather
+        // ------
 
-#ifdef HAVE_IMEC
-        if( !isHSpsv ) {
+        if( 0 )
+            ;
+        else
+            ok = detect_probe4( R, vHSpsv, T, ip );
 
-            err = np_getFlexHardwareID( P.slot, P.port, P.dock, &hID );
+        // ------
+        // Report
+        // ------
 
-            if( err != SUCCESS ) {
-                slVers.append(
-                    QString("IMEC getFlexHardwareID(slot %1, port %2, dock %3)%4")
-                    .arg( P.slot ).arg( P.port ).arg( P.dock )
-                    .arg( makeErrorString( err ) ) );
-                if( err == TIMEOUT ) {
-                    slVers.append("");
-                    slVers.append("Error 8 will occur if you detect with a headstage tester attached.");
-                    slVers.append("Use the headstage test dongle only with command: Tools/HST.");
-                }
-                else if( err == DESERIALIZER_MODE_ERROR ) {
-                    slVers.append("");
-                    slVers.append("Reinitialize chassis ports:");
-                    slVers.append("1. Shut down computer and chassis.");
-                    slVers.append("2. Plug USB-C cable into each port you will use.");
-                    slVers.append("3. Power up with plugs in.");
-                }
-                return false;
-            }
-
-            P.fxpn = hID.ProductNumber;
+        if( !P.fxpn.isEmpty() ) {
+            R.append(
+            QString("FX(%1) part number %2")
+            .arg( P.adr.tx_spd() ).arg( P.fxpn ) );
         }
-        else
-            P.fxpn = "NHP128A";
-#else
-        P.fxpn = "sim";
-#endif
-#if DBG
-Log()<<"  probe: np_getFlexHardwareID done";
-guiBreathe();
-#endif
-
-        slVers.append(
-            QString("FX(slot %1, port %2, dock %3) part number %4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( P.fxpn ) );
-
-        // ----
-        // FXSN
-        // ----
-
-#ifdef HAVE_IMEC
-        if( !isHSpsv )
-            P.fxsn = QString::number( hID.SerialNumber );
-        else
-            P.fxsn = "0";
-#else
-        P.fxsn = "0";
-#endif
-
-        slVers.append(
-            QString("FX(slot %1, port %2, dock %3) serial number %4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( P.fxsn ) );
-
-        // ----
-        // FXHW
-        // ----
-
-#ifdef HAVE_IMEC
-        if( !isHSpsv )
-            P.fxhw = QString("%1.%2").arg( hID.version_Major ).arg( hID.version_Minor );
-        else
-            P.fxhw = "0.0";
-#else
-        P.fxhw = "0.0";
-#endif
-
-        slVers.append(
-            QString("FX(slot %1, port %2, dock %3) hardware version %4")
-            .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( P.fxhw ) );
-
-        // --
-        // PN
-        // --
-
-#ifdef HAVE_IMEC
-        if( !isHSpsv ) {
-
-            err = np_getProbeHardwareID( P.slot, P.port, P.dock, &hID );
-
-            if( err != SUCCESS ) {
-                slVers.append(
-                    QString("IMEC getProbeHardwareID(slot %1, port %2, dock %3)%4")
-                    .arg( P.slot ).arg( P.port ).arg( P.dock )
-                    .arg( makeErrorString( err ) ) );
-                return false;
-            }
-
-            P.pn = hID.ProductNumber;
+        if( !P.fxsn.isEmpty() ) {
+            R.append(
+            QString("FX(%1) serial number %2")
+            .arg( P.adr.tx_spd() ).arg( P.fxsn ) );
         }
-        else
-            P.pn = "NP1200";
-#else
-        P.pn = "NP1000";
-#endif
-#if DBG
-Log()<<"  probe: np_getProbeHardwareID done";
-guiBreathe();
-#endif
+        if( !P.fxhw.isEmpty() ) {
+            R.append(
+            QString("FX(%1) hardware version %2")
+            .arg( P.adr.tx_spd() ).arg( P.fxhw ) );
+        }
 
-        // --
-        // SN
-        // --
-
-#ifdef HAVE_IMEC
-        if( !isHSpsv )
-            P.sn = hID.SerialNumber;
-#else
-        P.sn = 10 * P.slot + P.port;
-#endif
+        if( !ok )
+            return false;
 
         // ----
         // Type
         // ----
 
         if( !P.setProbeType() ) {
-            slVers.append(
-                QString("SpikeGLX setProbeType(slot %1, port %2, dock %3)"
-                " error 'Probe part number %4 unsupported'.")
-                .arg( P.slot ).arg( P.port ).arg( P.dock )
-                .arg( P.pn ) );
-            slVers.append("Try updating to a newer SpikeGLX/API version.");
+            R.app_put(
+                QString("SpikeGLX setProbeType(%1)"
+                " error 'Probe part number '%2' unsupported'.")
+                .arg( P.adr.tx_spd() ).arg( P.pn ) );
+            R.app_put("Try updating to a newer SpikeGLX/API version.");
             return false;
         }
 
@@ -2864,12 +2929,11 @@ guiBreathe();
         P.prbtech = IMROTbl::prbpnToTech( P.pn );
 
         techMsg =
-            IMROTbl::prbCompatTech(
-                P.prbtech, T.slot2Vers[P.slot].bsctech,
-                P.slot, P.port, P.dock );
+        IMROTbl::prbCompatTech(
+            P.prbtech, T.slot2Vers[P.adr.slot].bsctech, P.adr );
 
         if( !techMsg.isEmpty() ) {
-            slVers.append( techMsg );
+            R.app_put( techMsg );
             return false;
         }
 
@@ -2892,125 +2956,282 @@ Log()<<"  probe: calibPath done";
 guiBreathe();
 #endif
 
-        // ------------------------
-        // BIST SR (shift register)
-        // ------------------------
+        // ----
+        // BIST
+        // ----
 
-        if( srCheck ) {
-#ifdef HAVE_IMEC
-#if DBG
-Log()<<"probe: SR check";
-guiBreathe();
-#endif
-            IMROTbl *R      = IMROTbl::alloc( P.pn );
-            bool    testSR  = (R->nBanks() > 1);
-            P.sr_nshk       = R->nShank();
-            delete R;
+        IMROTbl *imro   = IMROTbl::alloc( P.pn );
+        bool    testSR  = (imro->nBanks() > 1);
+        P.sr_nshk       = imro->nShank();
+        delete imro;
+        P.sr_nok        = P.sr_nshk;
+        P.sr_mask       = (P.sr_nshk == 4 ? 0xF : 1);
 
-            if( testSR ) {
-                P.sr_mask = 0;
-                err = np_bistSR( P.slot, P.port, P.dock, &P.sr_mask );
-
-                if( err != SUCCESS ) {
-                    if( err == TIMEOUT ) {
-                        slBIST.append(
-                            QString(
-                            "SR: (%1,%2,%3) sn=%4 pn=%5 shanks=%6 ok={ ? }")
-                            .arg( P.slot ).arg( P.port ).arg( P.dock )
-                            .arg( P.sn ).arg( P.pn ).arg( P.sr_nshk ) );
-                        slVers.append(
-                            QString("Error: BIST Shift Register(slot %1, port %2, dock %3)"
-                            " not conclusive due to a timeout error.")
-                            .arg( P.slot ).arg( P.port ).arg( P.dock ) );
-                        slVers.append("Check connections and try again.");
-                        goto setsrok;
-                    }
-                    else {
-                        QString s;
-                        P.sr_nok = 0;
-                        for( int is = 0; is < P.sr_nshk; ++is ) {
-                            if( P.sr_mask & (1 << is) ) {
-                                s += QString(" %1").arg( is );
-                                ++P.sr_nok;
-                            }
-                        }
-                        slBIST.append(
-                            QString(
-                            "SR: (%1,%2,%3) sn=%4 pn=%5 shanks=%6 ok={ %7 }")
-                            .arg( P.slot ).arg( P.port ).arg( P.dock )
-                            .arg( P.sn ).arg( P.pn ).arg( P.sr_nshk ).arg( s.trimmed() ) );
-                        slVers.append(
-                            QString("Error: BIST Shift Register(slot %1, port %2, dock %3).")
-                            .arg( P.slot ).arg( P.port ).arg( P.dock ) );
-                    }
-                }
-                else
-                    goto setsrok;
-            }
-            else {
-setsrok:
-                P.sr_nok    = P.sr_nshk;
-                P.sr_mask   = (P.sr_nshk == 4 ? 0xF : 1);
-            }
-#if DBG
-Log()<<"  probe: SR done";
-guiBreathe();
-#endif
-#endif  // HAVE_IMEC
+        if( srCheck && testSR ) {
+            if( 0 )
+                ;
+            else
+                ok = detect_SR4( R, slBIST, T, ip );
         }
-        else {
-            IMROTbl *R  = IMROTbl::alloc( P.pn );
-            P.sr_nshk   = R->nShank();
-            delete R;
-            P.sr_nok    = P.sr_nshk;
-            P.sr_mask   = (P.sr_nshk == 4 ? 0xF : 1);
-        }
-
-        // ------------------------------
-        // BIST PSB (parallel serial bus)
-        // ------------------------------
 
         if( psbCheck ) {
-#ifdef HAVE_IMEC
-#if DBG
-Log()<<"probe: PSB check";
-guiBreathe();
-#endif
-            err = np_bistPSB( P.slot, P.port, P.dock );
-
-            if( err != SUCCESS ) {
-                slBIST.append(
-                    QString("PSB: (%1,%2,%3)")
-                    .arg( P.slot ).arg( P.port ).arg( P.dock ) );
-                slVers.append(
-                    QString("Error: BIST Parallel Serial Bus(slot %1, port %2, dock %3).")
-                    .arg( P.slot ).arg( P.port ).arg( P.dock ) );
-            }
-#if DBG
-Log()<<"  probe: PSB done";
-guiBreathe();
-#endif
-#endif  // HAVE_IMEC
+            if( 0 )
+                ;
+            else
+                ok = detect_PSB4( R, slBIST, T, ip ) && ok;
         }
+
+        if( !ok )
+            return false;
+#if DBG
+Log()<<"  probe: bist done";
+guiBreathe();
+#endif
     }
 
     return true;
 }
 
 
+bool CimCfg::detect_probe4(
+    ERRLVL                  &R,
+    const QVector<int>      &vHSpsv,
+    ImProbeTable            &T,
+    int                     ip )
+{
+#ifdef HAVE_IMEC
+    NP_ErrorCode    err;
+    HardwareID      hID;
+#else
+    Q_UNUSED( R )
+    Q_UNUSED( vHSpsv )
+#endif
+
+    ImProbeDat  &P = T.mod_iProbe( ip );
+#ifdef HAVE_IMEC
+    bool        isHSpsv = vHSpsv.contains( ip );
+#endif
+
+// ----
+// FXPN
+// ----
+
+#ifdef HAVE_IMEC
+    if( !isHSpsv ) {
+
+        err = np_getFlexHardwareID(
+                P.adr.slot, P.adr.port, P.adr.dock, &hID );
+
+        if( err != SUCCESS ) {
+            R.app_put(
+                QString("IMEC getFlexHardwareID(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( makeErrorString( err ) ) );
+            if( err == TIMEOUT ) {
+                R.append("");
+                R.append("Error 8 will occur if you detect with a headstage tester attached.");
+                R.append("Use the headstage test dongle only with command: Tools/HST.");
+            }
+            else if( err == DESERIALIZER_MODE_ERROR ) {
+                R.append("");
+                R.append("Reinitialize chassis ports:");
+                R.append("1. Shut down computer and chassis.");
+                R.append("2. Plug USB-C cable into each port you will use.");
+                R.append("3. Power up with plugs in.");
+            }
+            return false;
+        }
+
+        P.fxpn = hID.ProductNumber;
+    }
+    else
+        P.fxpn = "NHP128A";
+#else
+    P.fxpn = "sim";
+#endif
+#if DBG
+Log()<<"  probe: np_getFlexHardwareID done";
+guiBreathe();
+#endif
+
+// ----
+// FXSN
+// ----
+
+#ifdef HAVE_IMEC
+    if( !isHSpsv )
+        P.fxsn = QString::number( hID.SerialNumber );
+    else
+        P.fxsn = "0";
+#else
+    P.fxsn = "0";
+#endif
+
+// ----
+// FXHW
+// ----
+
+#ifdef HAVE_IMEC
+    if( !isHSpsv )
+        P.fxhw = QString("%1.%2").arg( hID.version_Major ).arg( hID.version_Minor );
+    else
+        P.fxhw = "0.0";
+#else
+    P.fxhw = "0.0";
+#endif
+
+// --
+// PN
+// --
+
+#ifdef HAVE_IMEC
+    if( !isHSpsv ) {
+
+        err = np_getProbeHardwareID(
+                P.adr.slot, P.adr.port, P.adr.dock, &hID );
+
+        if( err != SUCCESS ) {
+            R.app_put(
+                QString("IMEC getProbeHardwareID(%1)%2")
+                .arg( P.adr.tx_spd() ).arg( makeErrorString( err ) ) );
+            return false;
+        }
+
+        P.pn = hID.ProductNumber;
+    }
+    else if( !R.isRemote() )
+        P.pn = "NP1200";
+#else
+    P.pn = "NP1000";
+#endif
+#if DBG
+Log()<<"  probe: np_getProbeHardwareID done";
+guiBreathe();
+#endif
+
+// --
+// SN
+// --
+
+#ifdef HAVE_IMEC
+    if( !isHSpsv )
+        P.sn = hID.SerialNumber;
+#else
+    P.sn = 10 * P.adr.slot + P.adr.port;
+#endif
+
+    return true;
+}
+
+
+bool CimCfg::detect_SR4(
+    ERRLVL                  &R,
+    QStringList             &slBIST,
+    ImProbeTable            &T,
+    int                     ip )
+{
+#ifdef HAVE_IMEC
+    ImProbeDat      &P      = T.mod_iProbe( ip );
+    NP_ErrorCode    err;
+    uint8_t         mask    = 0;
+
+    err = np_bistSR( P.adr.slot, P.adr.port, P.adr.dock, &mask );
+
+    if( err != SUCCESS ) {
+        if( err == TIMEOUT ) {
+            slBIST.append(
+                QString(
+                "SR: (%1) sn=%2 pn=%3 shanks=%4 ok={ ? }")
+                .arg( P.adr.tx_spd() )
+                .arg( P.sn ).arg( P.pn ).arg( P.sr_nshk ) );
+            R.app_put(
+                QString("Error: BistSR(%1)"
+                " inconclusive due to a timeout error.")
+                .arg( P.adr.tx_spd() ) );
+            R.app_put("Check connections and try again.");
+            return false;
+        }
+        else {
+            QString s;
+            P.sr_mask   = mask;
+            P.sr_nok    = 0;
+            for( int is = 0; is < P.sr_nshk; ++is ) {
+                if( mask & (1 << is) ) {
+                    s += QString(" %1").arg( is );
+                    ++P.sr_nok;
+                }
+            }
+            slBIST.append(
+                QString(
+                "SR: (%1) sn=%2 pn=%3 shanks=%4 ok={ %5 }")
+                .arg( P.adr.tx_spd() )
+                .arg( P.sn ).arg( P.pn )
+                .arg( P.sr_nshk ).arg( s.trimmed() ) );
+            if( !P.sr_nok ) {
+                R.app_put(
+                    QString("Error: BIST Shift Register(%1).")
+                    .arg( P.adr.tx_spd() ) );
+                return false;
+            }
+            else {
+                R.app_put(
+                    QString("Warning: BIST Shift Register(%1).")
+                    .arg( P.adr.tx_spd() ), 2 );
+            }
+        }
+    }
+#else
+    Q_UNUSED( R )
+    Q_UNUSED( slBIST )
+    Q_UNUSED( T )
+    Q_UNUSED( ip )
+#endif
+
+    return true;
+}
+
+
+bool CimCfg::detect_PSB4(
+    ERRLVL                  &R,
+    QStringList             &slBIST,
+    ImProbeTable            &T,
+    int                     ip )
+{
+#ifdef HAVE_IMEC
+    const ImProbeDat    &P = T.get_iProbe( ip );
+    NP_ErrorCode        err = np_bistPSB( P.adr.slot, P.adr.port, P.adr.dock );
+
+    if( err != SUCCESS ) {
+        slBIST.append(
+            QString("PSB: (%1)")
+            .arg( P.adr.tx_spd() ) );
+        R.app_put(
+            QString("Error: BIST Parallel Serial Bus(%1).")
+            .arg( P.adr.tx_spd() ) );
+        return false;
+    }
+#else
+    Q_UNUSED( R )
+    Q_UNUSED( slBIST )
+    Q_UNUSED( T )
+    Q_UNUSED( ip )
+#endif
+
+    return true;
+}
+
+
 bool CimCfg::detect_simProbe(
-    QStringList             &slVers,
+    ERRLVL                  &R,
     ImProbeTable            &T,
     ImProbeDat              &P )
 {
-    QString name = T.simprb.file( P.slot, P.port, P.dock );
+    QString name = T.simprb.file( P.adr );
     QFile   f( name + ".ap.bin" );
 
     if( !f.exists() ) {
-        slVers.append(
-            QString("Probe bin file(slot %1, port %2, dock %3)"
-            " missing '%4'.")
-            .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( name + ".ap.bin" ) );
+        R.app_put(
+            QString("Probe bin file(%1) missing '%2'.")
+            .arg( P.adr.tx_spd() ).arg( name + ".ap.bin" ) );
         return false;
     }
 
@@ -3018,20 +3239,18 @@ bool CimCfg::detect_simProbe(
     f.setFileName( name );
 
     if( !f.exists() ) {
-        slVers.append(
-            QString("Probe metafile(slot %1, port %2, dock %3)"
-            " missing '%4'.")
-            .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( name ) );
+        R.app_put(
+            QString("Probe metafile(%1) missing '%2'.")
+            .arg( P.adr.tx_spd() ).arg( name ) );
         return false;
     }
 
     KVParams    kvp;
 
     if( !kvp.fromMetaFile( name ) ) {
-        slVers.append(
-            QString("Sim probe(slot %1, port %2, dock %3)"
-            " corrupt metafile '%4'.")
-            .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( name ) );
+        R.app_put(
+            QString("Sim probe(%1) corrupt metafile '%2'.")
+            .arg( P.adr.tx_spd() ).arg( name ) );
         return false;
     }
 
@@ -3053,9 +3272,9 @@ bool CimCfg::detect_simProbe(
     P.type      = kvp["imDatPrb_type"].toInt();
     P.cal       = kvp["imCalibrated"].toBool();
 
-    IMROTbl *R = IMROTbl::alloc( P.pn );
-        P.sr_nshk = R->nShank();
-    delete R;
+    IMROTbl *imro = IMROTbl::alloc( P.pn );
+        P.sr_nshk = imro->nShank();
+    delete imro;
 
     if( kvp.find( "imDatPrb_sr_mask" ) != kvp.end() ) {
         P.sr_nok    = kvp["imDatPrb_sr_nok"].toInt();
@@ -3067,32 +3286,31 @@ bool CimCfg::detect_simProbe(
     }
 
     if( !IMROTbl::pnToType( P.type, P.pn ) ) {
-        slVers.append(
-            QString("Sim probe(slot %1, port %2, dock %3)"
-            " unsupported type '%4'.")
-            .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( P.pn ) );
-        slVers.append("Try updating to a newer SpikeGLX/API version.");
+        R.app_put(
+            QString("Sim probe(%1) unsupported type '%2'.")
+            .arg( P.adr.tx_spd() ).arg( P.pn ) );
+        R.app_put("Try updating to a newer SpikeGLX/API version.");
         return false;
     }
 
-    slVers.append(
-        QString("HS(slot %1, port %2) part number %3")
-        .arg( P.slot ).arg( P.port ).arg( P.hspn ) );
-    slVers.append(
-        QString("HS(slot %1, port %2) hardware version %3")
-        .arg( P.slot ).arg( P.port ).arg( P.hshw ) );
-    slVers.append(
-        QString("HS(slot %1, port %2) firmware version %3")
-        .arg( P.slot ).arg( P.port ).arg( P.hsfw ) );
-    slVers.append(
-        QString("FX(slot %1, port %2, dock %3) part number %4")
-        .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( P.fxpn ) );
-    slVers.append(
-        QString("FX(slot %1, port %2, dock %3) serial number %4")
-        .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( P.fxsn ) );
-    slVers.append(
-        QString("FX(slot %1, port %2, dock %3) hardware version %4")
-        .arg( P.slot ).arg( P.port ).arg( P.dock ).arg( P.fxhw ) );
+    R.append(
+        QString("HS(%1) part number %2")
+        .arg( P.adr.tx_sp() ).arg( P.hspn ) );
+    R.append(
+        QString("HS(%1) hardware version %2")
+        .arg( P.adr.tx_sp() ).arg( P.hshw ) );
+    R.append(
+        QString("HS(%1) firmware version %2")
+        .arg( P.adr.tx_sp() ).arg( P.hsfw ) );
+    R.append(
+        QString("FX(%1) part number %2")
+        .arg( P.adr.tx_spd() ).arg( P.fxpn ) );
+    R.append(
+        QString("FX(%1) serial number %2")
+        .arg( P.adr.tx_spd() ).arg( P.fxsn ) );
+    R.append(
+        QString("FX(%1) hardware version %2")
+        .arg( P.adr.tx_spd() ).arg( P.fxhw ) );
 
     return true;
 }
@@ -3105,7 +3323,7 @@ void CimCfg::detect_OneBoxes( ImProbeTable &T )
         ImProbeDat  &P = T.mod_iOneBox( ip );
 
         P.pn    = "obx";
-        P.obsn  = T.slot2Vers[P.slot].bscsn.toInt();
+        P.obsn  = T.slot2Vers[P.adr.slot].bscsn.toInt();
     }
 }
 
@@ -3158,7 +3376,7 @@ bool CimCfg::testFixCalPath( quint64 sn )
 }
 
 
-bool CimCfg::ftdiCheck(QString &msg, bool usbInTbl )
+bool CimCfg::ftdiCheck( QString &msg, bool usbInTbl )
 {
 #ifdef HAVE_IMEC
     ftdi_driver_version_t   req, cur;
@@ -3182,6 +3400,9 @@ bool CimCfg::ftdiCheck(QString &msg, bool usbInTbl )
         .arg( req.vmajor ).arg( req.vminor ).arg( req.vbuild );
         return false;
     }
+#else
+    Q_UNUSED( msg )
+    Q_UNUSED( usbInTbl )
 #endif
 
     return true;

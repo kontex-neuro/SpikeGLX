@@ -12,7 +12,7 @@ class ConfigCtl;
 class Run;
 
 namespace DAQ {
-class Params;
+struct Params;
 }
 
 class QTcpSocket;
@@ -92,10 +92,12 @@ private:
     void getGeomMap( QString &resp, const QStringList &toks );
     void getImecChanGains( QString &resp, const QStringList &toks );
     void getLastGT( QString &resp );
+    void getOneBoxAddrs( QString &resp );
     void getParams( QString &resp );
     void getParamsImAll( QString &resp );
     void getParamsImProbe( QString &resp, const QStringList &toks );
     void getParamsOneBox( QString &resp, const QStringList &toks );
+    void getProbeAddrs( QString &resp );
     void getProbeList( QString &resp );
     void getRunName( QString &resp );
     void getStreamAcqChans( QString &resp, const QStringList &toks );
@@ -113,17 +115,18 @@ private:
     bool enumDir( const QString &path );
     void fetch( const QStringList &toks );
     void getStreamShankMap( const QStringList &toks );
-    void niDOSet( const QStringList &toks );
+    void niDOSet( QStringList toks );
     void niWaveArm( const QStringList &toks );
-    void niWaveLoad( const QStringList &toks );
-    void niWaveStartStop( const QStringList &toks );
-    void obxAOSet( const QStringList &toks );
+    void niWaveLoad( QStringList toks );
+    void niWaveStartStop( QStringList toks );
+    void obxAOSet( QStringList toks );
     void obxWaveArm( const QStringList &toks );
-    void obxWaveLoad( const QStringList &toks );
+    void obxWaveLoad( QStringList toks );
     void obxWaveStartStop( const QStringList &toks );
     void opto_emit( QStringList toks );
     void par2Start( QStringList toks );
     void pauseGraphs( QStringList toks );
+    void selectDevices( QStringList toks );
     void setAnatomyPP( const QStringList &toks );
     void setAudioEnable( const QStringList &toks );
     void setAudioParams( const QString &group );
@@ -142,6 +145,7 @@ private:
     void startRun();
     void stopRun();
     void triggerGT( const QStringList &toks );
+    void verifyParams();
     void verifySha1( QString file );
     bool doQuery( const QString &cmd, const QStringList &toks );
     bool doCommand( const QString &cmd, const QStringList &toks );

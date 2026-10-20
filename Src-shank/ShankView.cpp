@@ -17,6 +17,11 @@
 // x-coords are in range [-1,1].
 // y-coords are in range [0,spanPix()].
 
+// User vert scaling var: rowPix = padPix + sepPix.
+// We define separator as a frac of pad height: ROWSEP,
+// so rowPix = padPix(1 + ROWSEP), or, padPix = rowPix/(1+ROWSEP).
+// sepPix = rowPix - padPix = rowPix * ROWSEP/(1+ROWSEP).
+
 #define MRGPX   8
 #define ROIPX   16
 #define PADMRG  2
@@ -35,7 +40,8 @@
 
 ShankView::ShankView( QWidget *parent )
     :   QOpenGLWidget(parent),
-        smap(0), rowPix(8), bnkRws(0), slidePos(0), sel(0), sr_mask(-1)
+        smap(0), rowPix(8), bnkRws(0), slidePos(0), sel(0),
+        iBlue(-1), iRed(-1), sr_mask(-1)
 {
     setAutoFillBackground( false );
     setUpdatesEnabled( true );
@@ -44,6 +50,12 @@ ShankView::ShankView( QWidget *parent )
 }
 
 
+// Value used to resize whole ShankCtlBase window.
+// We like square pixels...
+// - Calculate width based upon current pad height.
+// - Add 20 for scrollbar.
+// - Add  4 for borders and frames.
+//
 int ShankView::idealWidth()
 {
     QMutexLocker    ml( &dataMtx );
@@ -52,7 +64,7 @@ int ShankView::idealWidth()
             nc  = smap->nc;
     float   pad = rowPix/(1.0f+ROWSEP),
             shk = 2*PADMRG + nc*pad + (nc-1)*pad*COLSEP;
-    return 2*MRGPX + 2*ROIPX + ns*shk + (ns-1)*shk*SHKSEP;
+    return 2*MRGPX + 2*ROIPX + ns*shk + (ns-1)*shk*SHKSEP + 24;
 }
 
 
@@ -70,7 +82,7 @@ void ShankView::setShankMap( const ShankMap *map )
 
         if( !bnkRws ) {
             col2vis_ev.clear();
-            for( int col = 0; col < map->nc; ++col )
+            for( uint col = 0; col < map->nc; ++col )
                 col2vis_ev.push_back( col );
             col2vis_od = col2vis_ev;
             vis_evn.assign( map->nc, 1 );
@@ -102,6 +114,9 @@ void ShankView::setImro( const IMROTbl *R, uint8_t sr_mask )
 {
     QMutexLocker    ml( &dataMtx );
 
+    R->optoGetEmts( vBlue, 0 );
+    R->optoGetEmts( vRed, 1 );
+
     col2vis_ev = R->col2vis_ev();
     col2vis_od = R->col2vis_od();
 
@@ -109,7 +124,7 @@ void ShankView::setImro( const IMROTbl *R, uint8_t sr_mask )
     vis_evn.assign( nC, 0 );
     vis_odd.assign( nC, 0 );
 
-    nC = col2vis_ev.size();
+    nC = (int)col2vis_ev.size();
     for( int ic = 0; ic < nC; ++ic ) {
         vis_evn[col2vis_ev[ic]] = 1;
         vis_odd[col2vis_od[ic]] = 1;
@@ -133,7 +148,7 @@ void ShankView::colorPads( const double *val, double rngMax )
     if( !smap )
         return;
 
-    for( int i = 0, ne = smap->e.size(); i < ne; ++i ) {
+    for( int i = 0, ne = (int)smap->e.size(); i < ne; ++i ) {
 
         if( !smap->e[i].u )
             continue;
@@ -172,7 +187,9 @@ void ShankView::initializeGL()
 }
 
 
-// Note: makeCurrent() called automatically.
+// Note: makeCurrent() called automatically (will be valid),
+// AND, by ShankScroll::resizeEvent(), (might not be valid).
+//
 //
 void ShankView::resizeGL( int w, int h )
 {
@@ -225,8 +242,12 @@ void ShankView::paintGL()
     drawGrid();
     drawPads();
     drawBanks();
+    drawOpto();
     drawExcludes();
+    drawIncludes();
     drawROIs();
+    drawActives();
+    drawWheres();
     drawSel();
 
 // -------
@@ -246,6 +267,11 @@ void ShankView::mouseMoveEvent( QMouseEvent *evt )
         it = ISM.find( ShankMapDesc( s, c, r, 1 ) );
 
         if( it != ISM.end() ) {
+
+            // We don't make ISM for the grid, so if there is one
+            // it's for the view tab. The view tab will update
+            // hover readouts already, so we tell gridHover to be
+            // quiet in that respect.
 
             emit( cursorOver( it.value(), evt->modifiers() & Qt::SHIFT ) );
             emit( gridHover( s, r, true ) );
@@ -276,15 +302,29 @@ void ShankView::mousePressEvent( QMouseEvent *evt )
         if( it != ISM.end() )
             emit( lbutClicked( it.value(), shift ) );
 
-        emit( gridClicked( s, c, r, shift ) );
+        emit( gridClicked( s, c, r, shift, evt->modifiers() & Qt::CTRL ) );
     }
 }
 
 
 void ShankView::mouseReleaseEvent( QMouseEvent *evt )
 {
-    if( !(evt->buttons() & Qt::LeftButton) )
-        emit( lbutReleased() );
+// Any release event stops drag action
+
+    emit( lbutReleased() );
+
+// Specific right-release for contect menu
+
+    if( evt->button() & Qt::RightButton ) {
+
+        int s, c, r;
+
+        if( evt2Pad( s, c, r, evt ) ) {
+            QMap<ShankMapDesc,uint>::iterator   it;
+            it = ISM.find( ShankMapDesc( s, c, r, 1 ) );
+            emit( rbutReleased( evt->globalPosition().toPoint(), s, c, r, it != ISM.end() ) );
+        }
+    }
 }
 
 
@@ -339,7 +379,7 @@ void ShankView::resizePads()
         nc = smap->nc,
         nr = smap->nr,
         ng = ns*nc*nr,
-        ne = smap->e.size();
+        ne = (int)smap->e.size();
 
     shkWid = (VRGT-VLFT-2*ROIPX*(VRGT-VLFT)/w) / (ns + (ns-1)*SHKSEP);
 
@@ -404,7 +444,7 @@ void ShankView::resizePads()
                     else
                         c = (visevn[ic] ? GRDCLR : SHKCLR);
 
-                    memset( C, c*255, 4*sizeof(SColor) );
+                    memset( (void*)C, c*255, 4*sizeof(SColor) );
                 }
             }
         }
@@ -434,7 +474,7 @@ void ShankView::resizePads()
         V[7] = T;
 
         if( !E.u )
-            memset( &vRclr[4*i], c, 4*sizeof(SColor) );
+            memset( (void*)&vRclr[4*i], c, 4*sizeof(SColor) );
     }
 }
 
@@ -445,12 +485,12 @@ void ShankView::resizePads()
 //
 void ShankView::drawAnatomy()
 {
-    int nA = vA.size();
+    int nA = (int)vA.size();
 
     if( !nA || !smap || !bnkRws )
         return;
 
-    float   vsep    = ROWSEP/(1.0f + ROWSEP),
+    float   vsep    = ROWSEP/(1.0f+ROWSEP),
             dv      = 0.5f * vsep * rowPix;
     int     ns1     = smap->ns - 1;
 
@@ -602,7 +642,7 @@ void ShankView::drawGrid()
     glColorPointer( 3, GL_UNSIGNED_BYTE, 0, &vGclr[0] );
     glPolygonMode( GL_FRONT, GL_LINE );
     glVertexPointer( 2, GL_FLOAT, 0, &vG[0] );
-    glDrawArrays( GL_QUADS, 0, vG.size()/2 );
+    glDrawArrays( GL_QUADS, 0, (int)vG.size()/2 );
 
     glDisableClientState( GL_COLOR_ARRAY );
 }
@@ -618,7 +658,7 @@ void ShankView::drawPads()
     glColorPointer( 3, GL_UNSIGNED_BYTE, 0, &vRclr[0] );
     glPolygonMode( GL_FRONT, GL_FILL );
     glVertexPointer( 2, GL_FLOAT, 0, &vR[0] );
-    glDrawArrays( GL_QUADS, 0, vR.size()/2 );
+    glDrawArrays( GL_QUADS, 0, (int)vR.size()/2 );
 
     glDisableClientState( GL_COLOR_ARRAY );
 }
@@ -665,10 +705,10 @@ void ShankView::drawBanks()
 
     GLfloat h[] = {-1.0f, 0.0f, 1.0f, 0.0f};
 
-    float   halfSep = 0.5f * ROWSEP/(1.0f + ROWSEP);
+    float   halfSep = 0.5f * ROWSEP/(1.0f+ROWSEP);
     int     nL      = smap->nr / bnkRws;
 
-    if( nL * bnkRws >= smap->nr )
+    if( nL * bnkRws >= (int)smap->nr )
         --nL;
 
     glColor3f( GRDCLR, GRDCLR, GRDCLR );
@@ -687,12 +727,96 @@ void ShankView::drawBanks()
 // |   |
 // B - C
 //
+void ShankView::drawOpto()
+{
+    if( vBlue.size() ) {
+
+        glLineWidth( 1.0f );
+        glColor3f( GRDCLR, GRDCLR, GRDCLR );
+        glPolygonMode( GL_FRONT, GL_FILL );
+
+        GLfloat vert[8], eon[8];
+        float   edg = -hlfWid,
+                wid = edg - VLFT,
+                cen = edg - wid/2;
+
+        wid *= 0.20f;
+        vert[0] = vert[2] = cen - wid;
+        vert[4] = vert[6] = cen + wid;
+
+        for( int ie = 0, ne = (int)vBlue.size(); ie < ne; ++ie ) {
+
+            float   mid = TIPPX + vBlue[ie] * rowPix;
+
+            vert[1] = vert[7] = mid - rowPix;
+            vert[3] = vert[5] = mid + rowPix;
+
+            if( ie == iBlue )
+                memcpy( eon, vert, 8*sizeof(GLfloat) );
+
+            glVertexPointer( 2, GL_FLOAT, 0, vert );
+            glDrawArrays( GL_QUADS, 0, 4 );
+        }
+
+        if( iBlue >= 0 ) {
+            glColor3f( 0, 1.0f, 1.0f );
+            glVertexPointer( 2, GL_FLOAT, 0, eon );
+            glDrawArrays( GL_QUADS, 0, 4 );
+        }
+
+        glLineWidth( 1.0f );
+    }
+
+    if( vRed.size() ) {
+
+        glLineWidth( 1.0f );
+        glColor3f( GRDCLR, GRDCLR, GRDCLR );
+        glPolygonMode( GL_FRONT, GL_FILL );
+
+        GLfloat vert[8], eon[8];
+        float   edg = -hlfWid + shkWid,
+                wid = VRGT - edg,
+                cen = edg + wid/2;
+
+        wid *= 0.20f;
+        vert[0] = vert[2] = cen - wid;
+        vert[4] = vert[6] = cen + wid;
+
+        for( int ie = 0, ne = (int)vRed.size(); ie < ne; ++ie ) {
+
+            float   mid = TIPPX + vRed[ie] * rowPix;
+
+            vert[1] = vert[7] = mid - rowPix;
+            vert[3] = vert[5] = mid + rowPix;
+
+            if( ie == iRed )
+                memcpy( eon, vert, 8*sizeof(GLfloat) );
+
+            glVertexPointer( 2, GL_FLOAT, 0, vert );
+            glDrawArrays( GL_QUADS, 0, 4 );
+        }
+
+        if( iRed >= 0 ) {
+            glColor3f( 1.0f, 0, 0.3f );
+            glVertexPointer( 2, GL_FLOAT, 0, eon );
+            glDrawArrays( GL_QUADS, 0, 4 );
+        }
+
+        glLineWidth( 1.0f );
+    }
+}
+
+
+// A - D
+// |   |
+// B - C
+//
 void ShankView::drawExcludes()
 {
     if( !bnkRws )
         return;
 
-    int nx = vX.size();
+    int nx = (int)vX.size();
 
     if( !nx )
         return;
@@ -732,12 +856,61 @@ void ShankView::drawExcludes()
 }
 
 
+// A - D
+// |   |
+// B - C
+//
+void ShankView::drawIncludes()
+{
+    if( !bnkRws )
+        return;
+
+    int nI = (int)vI.size();
+
+    if( !nI )
+        return;
+
+    GLfloat vert[8];
+    float   xoff    = 2*(VRGT-VLFT)/(width()-2*MRGPX),
+            yoff    = 2;
+    int     nc      = smap->nc,
+            nr      = smap->nr;
+
+    glLineWidth( 3.0f );
+
+    glColor3f( 0, 0, 1.0f );
+    glPolygonMode( GL_FRONT, GL_LINE );
+
+    for( int ii = 0; ii < nI; ++ii ) {
+
+        IMRO_Site   &S = vI[ii];
+
+        int     c  = (S.r & 1 ? col2vis_od[S.c] : col2vis_ev[S.c]);
+        float   *V = &vG[8*(S.s*(nc*nr)+c*nr+S.r)];
+
+        vert[0] = V[0] - xoff;
+        vert[1] = V[1] + yoff;
+        vert[2] = V[2] - xoff;
+        vert[3] = V[3] - yoff;
+        vert[4] = V[4] + xoff;
+        vert[5] = V[5] - yoff;
+        vert[6] = V[6] + xoff;
+        vert[7] = V[7] + yoff;
+
+        glVertexPointer( 2, GL_FLOAT, 0, vert );
+        glDrawArrays( GL_QUADS, 0, 4 );
+    }
+
+    glLineWidth( 1.0f );
+}
+
+
 void ShankView::drawROIs()
 {
     if( !bnkRws )
         return;
 
-    int nb = vROI.size();
+    int nb = (int)vROI.size();
 
     if( !nb )
         return;
@@ -747,7 +920,7 @@ void ShankView::drawROIs()
     glColor3f( 0.0f, 0.75f, 0.0f );
     glPolygonMode( GL_FRONT, GL_LINE );
 
-    float   vsep    = ROWSEP/(1.0f + ROWSEP),
+    float   vsep    = ROWSEP/(1.0f+ROWSEP),
             dv      = 0.33f * vsep * rowPix,
             dh      = 0.20f * colWid*COLSEP;
     int     nc      = smap->nc,
@@ -756,6 +929,132 @@ void ShankView::drawROIs()
     for( int ib = 0; ib < nb; ++ib ) {
 
         IMRO_ROI    &B      = vROI[ib];
+        float       *V;
+        float       vert[8];
+        int         nrow    = B.height(),
+                    c0      = B.c_0(),
+                    cL      = B.c_lim( _ncolhwr ) - 1;
+
+        if( nrow > 1 ) {
+            c0 = qMin( col2vis_ev[c0], col2vis_od[c0] );
+            cL = qMax( col2vis_ev[cL], col2vis_od[cL] );
+        }
+        else if( B.r0 & 1 ) {
+            c0 = col2vis_od[c0];
+            cL = col2vis_od[cL];
+        }
+        else {
+            c0 = col2vis_ev[c0];
+            cL = col2vis_ev[cL];
+        }
+
+        V  = &vG[8*(B.s*nc*nr+c0*nr)];
+        vert[0] = vert[2] = V[0] - dh;
+
+        V  = &vG[8*(B.s*nc*nr+cL*nr)];
+        vert[4] = vert[6] = V[6] + dh;
+
+        V = &vG[8*(B.rLim-1)];
+        vert[1] = vert[7] = V[1] + dv;
+
+        V = &vG[8*B.r0];
+        vert[3] = vert[5] = V[3] - dv;
+
+        glVertexPointer( 2, GL_FLOAT, 0, vert );
+        glDrawArrays( GL_QUADS, 0, 4 );
+    }
+
+    glLineWidth( 1.0f );
+}
+
+
+void ShankView::drawActives()
+{
+    if( !bnkRws )
+        return;
+
+    int nb = (int)vAct.size();
+
+    if( !nb )
+        return;
+
+    glLineWidth( 3.0f );
+
+    glColor3f( 0, 1.0f, 1.0f );
+    glPolygonMode( GL_FRONT, GL_LINE );
+
+    float   vsep    = ROWSEP/(1.0f+ROWSEP),
+            dv      = 0.05f * vsep * rowPix,
+            dh      = 0.05f * colWid*COLSEP;
+    int     nc      = smap->nc,
+            nr      = smap->nr;
+
+    for( int ib = 0; ib < nb; ++ib ) {
+
+        IMRO_ROI    &B      = vAct[ib];
+        float       *V;
+        float       vert[8];
+        int         nrow    = B.height(),
+                    c0      = B.c_0(),
+                    cL      = B.c_lim( _ncolhwr ) - 1;
+
+        if( nrow > 1 ) {
+            c0 = qMin( col2vis_ev[c0], col2vis_od[c0] );
+            cL = qMax( col2vis_ev[cL], col2vis_od[cL] );
+        }
+        else if( B.r0 & 1 ) {
+            c0 = col2vis_od[c0];
+            cL = col2vis_od[cL];
+        }
+        else {
+            c0 = col2vis_ev[c0];
+            cL = col2vis_ev[cL];
+        }
+
+        V  = &vG[8*(B.s*nc*nr+c0*nr)];
+        vert[0] = vert[2] = V[0] - dh;
+
+        V  = &vG[8*(B.s*nc*nr+cL*nr)];
+        vert[4] = vert[6] = V[6] + dh;
+
+        V = &vG[8*(B.rLim-1)];
+        vert[1] = vert[7] = V[1] + dv;
+
+        V = &vG[8*B.r0];
+        vert[3] = vert[5] = V[3] - dv;
+
+        glVertexPointer( 2, GL_FLOAT, 0, vert );
+        glDrawArrays( GL_QUADS, 0, 4 );
+    }
+
+    glLineWidth( 1.0f );
+}
+
+
+void ShankView::drawWheres()
+{
+    if( !bnkRws )
+        return;
+
+    int nb = (int)vW.size();
+
+    if( !nb )
+        return;
+
+    glLineWidth( 3.0f );
+
+    glColor3f( 0, 0, 1.0f );
+    glPolygonMode( GL_FRONT, GL_LINE );
+
+    float   vsep    = ROWSEP/(1.0f+ROWSEP),
+            dv      = 0.05f * vsep * rowPix,
+            dh      = 0.05f * colWid*COLSEP;
+    int     nc      = smap->nc,
+            nr      = smap->nr;
+
+    for( int ib = 0; ib < nb; ++ib ) {
+
+        IMRO_ROI    &B      = vW[ib];
         float       *V;
         float       vert[8];
         int         nrow    = B.height(),
@@ -855,7 +1154,11 @@ bool ShankView::evt2Pad( int &s, int &c, int &r, const QMouseEvent *evt )
     float   ds = shkWid*(1.0f+SHKSEP),
             dc = colWid*(1.0f+COLSEP);
 
-    s  = x / ds;
+    s = x / ds;
+
+    if( s >= int(smap->ns) )
+        return false;
+
     x -= s*ds;
 
     if( x > shkWid )
@@ -987,7 +1290,7 @@ void ShankScroll::scrollToRow( int row )
         sc_max  = verticalScrollBar()->maximum(),
         pos     = verticalScrollBar()->value() + del;
 
-    if( pos < sc_min || row >= theV->smap->nr - 4 )
+    if( pos < sc_min || row >= (int)theV->smap->nr - 4 )
         pos = sc_min;
     else if( pos > sc_max || row <= 4 )
         pos = sc_max;
@@ -1007,6 +1310,7 @@ void ShankScroll::resizeEvent( QResizeEvent *e )
 
     theV->makeCurrent();
     theV->resizeGL( theV->width(), theV->height() );
+    theV->doneCurrent();
     theV->update();
 }
 

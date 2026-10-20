@@ -22,6 +22,8 @@ HEADERS += \
     $$PWD/IMROTbl_T2003.h \
     $$PWD/IMROTbl_T2013.h \
     $$PWD/IMROTbl_T2020.h \
+    $$PWD/IMROTbl_T2020base.h \
+    $$PWD/IMROTbl_T2022.h \
     $$PWD/IMROTbl_T21.h \
     $$PWD/IMROTbl_T21base.h \
     $$PWD/IMROTbl_T24.h \
@@ -30,6 +32,7 @@ HEADERS += \
     $$PWD/IMROTbl_T3010base.h \
     $$PWD/IMROTbl_T3020.h \
     $$PWD/IMROTbl_T3020base.h \
+    $$PWD/IMROTbl_T3022.h \
     $$PWD/IMROTbl_T3A.h \
     $$PWD/ProbeTable.h
 
@@ -49,9 +52,12 @@ SOURCES += \
     $$PWD/IMROTbl_T1123.cpp \
     $$PWD/IMROTbl_T1200.cpp \
     $$PWD/IMROTbl_T1221.cpp \
+    $$PWD/IMROTbl_T1300.cpp \
     $$PWD/IMROTbl_T2003.cpp \
     $$PWD/IMROTbl_T2013.cpp \
     $$PWD/IMROTbl_T2020.cpp \
+    $$PWD/IMROTbl_T2020base.cpp \
+    $$PWD/IMROTbl_T2022.cpp \
     $$PWD/IMROTbl_T21.cpp \
     $$PWD/IMROTbl_T21base.cpp \
     $$PWD/IMROTbl_T24.cpp \

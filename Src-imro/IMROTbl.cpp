@@ -16,15 +16,17 @@
 #include "IMROTbl_T2003.h"
 #include "IMROTbl_T2013.h"
 #include "IMROTbl_T2020.h"
+#include "IMROTbl_T2022.h"
 #include "IMROTbl_T3010.h"
 #include "IMROTbl_T3020.h"
+#include "IMROTbl_T3022.h"
 #include "IMROTbl_T3A.h"
 #include "GeomMap.h"
 #include "ShankMap.h"
 #include "Util.h"
+#include "Version.h"
 
 #ifdef HAVE_IMEC
-#include "Version.h"
 #include "IMEC/NeuropixAPI.h"
 using namespace Neuropixels;
 #endif
@@ -243,6 +245,11 @@ IMROTbl::IMROTbl( const QString &pn, int type ) : pn(pn), type(type)
                 break;
             case 1032:  // NHP phase 2 (active) 45 mm, SOI115 / 125 linear, cap
             case 1033:  // NHP phase 2 (active) 45 mm, SOI115 / 125 linear sterilized, cap
+            case 1040:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with silicon cap, 35 um shank thickness
+            case 1041:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with 1.0 metal cap, 35 um shank thickness
+            case 1042:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with 2.0 metal cap, 35 um shank thickness
+            case 1050:  // Neuropixels 1.0 NHP MAX long, tube around shank, linear, probe with 1.0 metal cap
+            case 1051:  // Neuropixels 1.0 NHP MAX long, tube around shank, linear, probe with 2.0 metal cap
                 _ncolhwr    = 2;
                 _ncolvis    = 2;
                 _col2vis_ev = {0,1};
@@ -348,7 +355,8 @@ IMROTbl::IMROTbl( const QString &pn, int type ) : pn(pn), type(type)
                 _xpitch     = 32;
                 _zpitch     = 31;
                 break;
-            case 1300:  // Opto
+            case 1300:  // Optopix phase1
+            case 1400:  // Opto-II pre-Alpha
                 _ncolhwr    = 2;
                 _ncolvis    = 2;
                 _col2vis_ev = {0,1};
@@ -405,8 +413,8 @@ IMROTbl::IMROTbl( const QString &pn, int type ) : pn(pn), type(type)
                 _xpitch     = 32;
                 _zpitch     = 15;
                 break;
-            case 2020:  // 2.0 quad base (Ph 2C)
-            case 2021:  // 2.0 quad base (Ph 2C) with cap
+            case 2020:  // Neuropixels 2.0 multi shank probe quad base (Ph 2C)
+            case 2021:  // Neuropixels 2.0 multi shank probe quad base with cap (Ph 2C)
                 _ncolhwr    = 2;
                 _ncolvis    = 2;
                 _col2vis_ev = {0,1};
@@ -419,7 +427,20 @@ IMROTbl::IMROTbl( const QString &pn, int type ) : pn(pn), type(type)
                 _xpitch     = 32;
                 _zpitch     = 15;
                 break;
-            case 3000:  // Passive NXT probe
+            case 2022:  // Neuropixels 2.0 multi shank probe quad base NHP with cap (Ph 2C), cabling, sharpened, sterile packaging
+                _ncolhwr    = 2;
+                _ncolvis    = 4;
+                _col2vis_ev = {1,3};
+                _col2vis_od = {0,2};
+                _shankpitch = 2141.45f;
+                _shankwid   = 70;
+                _tiplength  = 206;
+                _x0_ev      = 27;
+                _x0_od      = 11;
+                _xpitch     = 20;
+                _zpitch     = 15;
+                break;
+            case 3000:  // Passive NP3 probe
                 _ncolhwr    = 1;
                 _ncolvis    = 4;
                 _col2vis_ev = {3};
@@ -432,8 +453,8 @@ IMROTbl::IMROTbl( const QString &pn, int type ) : pn(pn), type(type)
                 _xpitch     = 15;
                 _zpitch     = 15;
                 break;
-            case 3010:  // NXT single shank (Ph 1B)
-            case 3011:  // NXT single shank (Ph 1B) with cap
+            case 3010:  // Neuropixels NP3 phase1B single shank silicon cap
+            case 3011:  // Neuropixels NP3 phase1B single shank metal cap
                 _ncolhwr    = 2;
                 _ncolvis    = 2;
                 _col2vis_ev = {0,1};
@@ -446,9 +467,9 @@ IMROTbl::IMROTbl( const QString &pn, int type ) : pn(pn), type(type)
                 _xpitch     = 32;
                 _zpitch     = 15;
                 break;
-            case 3020:  // NXT multishank (Ph 1B)
-            case 3021:  // NXT multishank (Ph 1B) with cap
-            case 3022:  // NXT multishank (Pre A) with cap
+            case 3020:  // Neuropixels NP3 phase1B multishank silicon cap
+            case 3021:  // Neuropixels NP3 phase1B multishank metal cap
+            case 3022:  // Neuropixels NP3 pre-alpha multishank silicon cap
                 _ncolhwr    = 2;
                 _ncolvis    = 2;
                 _col2vis_ev = {0,1};
@@ -539,8 +560,8 @@ bool IMROTbl::loadFile( QString &msg, const QString &path )
 
         if( fromString( &reason, f.readAll() ) ) {
 
-            msg = QString("Loaded (type=%1) file '%2'")
-                    .arg( type ).arg( fi.fileName() );
+            msg = QString("Loaded (id=%1) file '%2'")
+                    .arg( pn ).arg( fi.fileName() );
             return true;
         }
         else {
@@ -550,7 +571,8 @@ bool IMROTbl::loadFile( QString &msg, const QString &path )
         }
     }
     else {
-        msg = QString("Error opening '%1'").arg( fi.fileName() );
+        msg = QString("File error <%1> opening(read) '%2'")
+        .arg( f.errorString() ).arg( fi.fileName() );
         return false;
     }
 }
@@ -567,8 +589,8 @@ bool IMROTbl::saveFile( QString &msg, const QString &path ) const
 
         if( n > 0 ) {
 
-            msg = QString("Saved (type=%1) file '%2'")
-                    .arg( type )
+            msg = QString("Saved (pn=%1) file '%2'")
+                    .arg( pn )
                     .arg( fi.fileName() );
             return true;
         }
@@ -578,7 +600,8 @@ bool IMROTbl::saveFile( QString &msg, const QString &path ) const
         }
     }
     else {
-        msg = QString("Error opening '%1'").arg( fi.fileName() );
+        msg = QString("File error <%1> opening(write) '%2'")
+        .arg( f.errorString() ).arg( fi.fileName() );
         return false;
     }
 }
@@ -766,12 +789,7 @@ QString IMROTbl::muxTable_toString() const
 
 // This method connects one electrode per channel.
 //
-int IMROTbl::selectSites(
-    int     slot,
-    int     port,
-    int     dock,
-    bool    write,
-    bool    check ) const
+int IMROTbl::selectSites4( const PAddr& adr, int writeMode ) const
 {
 #ifdef HAVE_IMEC
 // ------------------------------------
@@ -785,41 +803,46 @@ int IMROTbl::selectSites(
         if( chIsRef( ic ) )
             continue;
 
-        int shank, bank;
+        int bank, shank = elShankAndBank( bank, ic );
 
-        shank = elShankAndBank( bank, ic );
-
-        err = np_selectElectrode( slot, port, dock, ic, shank, bank );
+        err = np_selectElectrode(
+                adr.slot, adr.port, adr.dock, ic, shank, bank );
 
         if( err != SUCCESS )
             return err;
     }
 
-    if( write ) {
+    if( writeMode ) {
 
         for( int itry = 1; itry <= 10; ++itry ) {
 
-            err = np_writeProbeConfiguration( slot, port, dock, check );
+            err = np_writeProbeConfiguration(
+                    adr.slot, adr.port, adr.dock, writeMode == 1 );
 
             if( err == SUCCESS ) {
                 if( itry > 1 ) {
                     Warning() <<
-                    QString("Probe (slot %1, port %2, dock %3): writeConfig() took %4 tries.")
-                    .arg( slot ).arg( port ).arg( dock ).arg( itry );
+                    QString("Probe(%1): writeConfig() took %2 tries.")
+                    .arg( adr.tx_spd() ).arg( itry );
                 }
                 break;
             }
 
             QThread::msleep( 100 );
         }
+
+        return err;
     }
+#else
+    Q_UNUSED( adr )
+    Q_UNUSED( writeMode )
 #endif
 
     return 0;
 }
 
 
-int IMROTbl::selectRefs( int slot, int port, int dock ) const
+int IMROTbl::selectRefs4( const PAddr& adr ) const
 {
 #ifdef HAVE_IMEC
 // -------------------------------
@@ -831,7 +854,8 @@ int IMROTbl::selectRefs( int slot, int port, int dock ) const
         for( int ic = 0; ic < 4; ++ic ) {
 
             NP_ErrorCode    err =
-            np_setReference( slot, port, dock, ic, ic, NONE_REF, 0 );
+            np_setReference(
+                adr.slot, adr.port, adr.dock, ic, ic, NONE_REF, 0 );
 
             if( err != SUCCESS )
                 return err;
@@ -849,19 +873,21 @@ int IMROTbl::selectRefs( int slot, int port, int dock ) const
 
         type = refTypeAndFields( shank, bank, ic );
 
-        err = np_setReference( slot, port, dock, ic,
+        err = np_setReference( adr.slot, adr.port, adr.dock, ic,
                 shank, channelreference_t(type), bank );
 
         if( err != SUCCESS )
             return err;
     }
+#else
+    Q_UNUSED( adr )
 #endif
 
     return 0;
 }
 
 
-int IMROTbl::selectGains( int slot, int port, int dock ) const
+int IMROTbl::selectGains4( const PAddr& adr ) const
 {
 #ifdef HAVE_IMEC
 // --------------------------------
@@ -872,7 +898,7 @@ int IMROTbl::selectGains( int slot, int port, int dock ) const
 
         NP_ErrorCode    err;
 
-        err = np_setGain( slot, port, dock, ic,
+        err = np_setGain( adr.slot, adr.port, adr.dock, ic,
                 gainToIdx( apGain( ic ) ),
                 gainToIdx( lfGain( ic ) ) );
 
@@ -891,7 +917,7 @@ int IMROTbl::selectGains( int slot, int port, int dock ) const
             lfidx = R->gainToIdx( 50 );
         }
 
-        err = np_setGain( P.slot, P.port, P.dock, ic,
+        err = np_setGain( P.adr.slot, P.adr.port, P.adr.dock, ic,
                 apidx,
                 lfidx );
 #endif
@@ -900,13 +926,15 @@ int IMROTbl::selectGains( int slot, int port, int dock ) const
         if( err != SUCCESS )
             return err;
     }
+#else
+    Q_UNUSED( adr )
 #endif
 
     return 0;
 }
 
 
-int IMROTbl::selectAPFlts( int slot, int port, int dock ) const
+int IMROTbl::selectAPFlts4( const PAddr& adr ) const
 {
 #ifdef HAVE_IMEC
 // ----------------------------------
@@ -917,11 +945,14 @@ int IMROTbl::selectAPFlts( int slot, int port, int dock ) const
 
         NP_ErrorCode    err;
 
-        err = np_setAPCornerFrequency( slot, port, dock, ic, !apFlt( ic ) );
+        err = np_setAPCornerFrequency(
+                adr.slot, adr.port, adr.dock, ic, !apFlt( ic ) );
 
         if( err != SUCCESS )
             return err;
     }
+#else
+    Q_UNUSED( adr )
 #endif
 
     return 0;
@@ -948,7 +979,7 @@ bool IMROTbl::edit_isCanonical( tImroROIs vR ) const
 
     int ne = 0;
 
-    for( int ib = 0; ib < vR.size(); ++ib ) {
+    for( int ib = 0; ib < (int)vR.size(); ++ib ) {
 
         const IMRO_ROI  &B = vR[ib];
         int             w  = B.width( _ncolhwr );
@@ -963,19 +994,68 @@ bool IMROTbl::edit_isCanonical( tImroROIs vR ) const
 }
 
 
+void IMROTbl::edit_tbl2ROI( tImroROIs vR ) const
+{
+    ShankMap    M;
+    toShankMap_hwr( M );
+    edit_shankMap2ROI( vR, M, _ncolhwr );
+}
+
+
+void IMROTbl::edit_exclude( tImroSites vX, tconstImroROIs vR ) const
+{
+    vX.clear();
+
+    for( int ib = 0, nb = (int)vR.size(); ib < nb; ++ib ) {
+
+        const IMRO_ROI  &B = vR[ib];
+
+        int c0 = B.c_0(),
+            cL = B.c_lim( _ncolhwr );
+
+        for( int r = B.r0; r < B.rLim; ++r ) {
+
+            for( int c = c0; c < cL; ++c )
+                edit_exclude_1( vX, IMRO_Site( B.s, c, r ) );
+        }
+    }
+
+    std::sort( vX.begin(), vX.end() );
+}
+
+
+void IMROTbl::edit_ROI2Bits( QBitArray &b, tconstImroROIs vR ) const
+{
+    b.clear();
+    b.resize( nAP() );
+
+    for( int ib = 0, nb = (int)vR.size(); ib < nb; ++ib ) {
+
+        const IMRO_ROI  &B = vR[ib];
+
+        int c0 = B.c_0(),
+            cL = B.c_lim( _ncolhwr );
+
+        for( int r = B.r0; r < B.rLim; ++r ) {
+
+            for( int c = c0; c < cL; ++c )
+                b.setBit( edit_site2Chan( IMRO_Site( B.s, c, r ) ) );
+        }
+    }
+}
+
+
 // Scan up for ranges of consecutive like rows.
 // Within range, scan across for contiguous 1s.
 // That defines ROI boxes.
 //
-void IMROTbl::edit_tbl2ROI( tImroROIs vR ) const
+void IMROTbl::edit_shankMap2ROI( tImroROIs vR, ShankMap &M, int ncolhwr )
 {
     vR.clear();
 
-    ShankMap    M;
-    toShankMap_hwr( M );
     std::sort( M.e.begin(), M.e.end() );    // s->r->c
 
-    for( int ie = 0, ne = M.e.size(); ie < ne; ) {
+    for( int ie = 0, ne = (int)M.e.size(); ie < ne; ) {
 
         // Start pat0 and box row-range
         ShankMapDesc    &B0     = M.e[ie++];
@@ -1037,7 +1117,7 @@ void IMROTbl::edit_tbl2ROI( tImroROIs vR ) const
         IMRO_ROI    roi( B0.s, B0.r, B0.r + nrow );
 
         // Note: c == nC kicks out last
-        for( int c = 0; c <= _ncolhwr; ++c ) {
+        for( int c = 0; c <= ncolhwr; ++c ) {
 
             if( pat0 & (1 << c) ) {
                 if( roi.c0 < 0 )
@@ -1049,49 +1129,6 @@ void IMROTbl::edit_tbl2ROI( tImroROIs vR ) const
                 vR.push_back( roi );
                 roi.c0 = -1;
             }
-        }
-    }
-}
-
-
-void IMROTbl::edit_exclude( tImroSites vX, tconstImroROIs vR ) const
-{
-    vX.clear();
-
-    for( int ib = 0, nb = vR.size(); ib < nb; ++ib ) {
-
-        const IMRO_ROI  &B = vR[ib];
-
-        int c0 = B.c_0(),
-            cL = B.c_lim( _ncolhwr );
-
-        for( int r = B.r0; r < B.rLim; ++r ) {
-
-            for( int c = c0; c < cL; ++c )
-                edit_exclude_1( vX, IMRO_Site( B.s, c, r ) );
-        }
-    }
-
-    std::sort( vX.begin(), vX.end() );
-}
-
-
-void IMROTbl::edit_ROI2Bits( QBitArray &b, tconstImroROIs vR ) const
-{
-    b.clear();
-    b.resize( nAP() );
-
-    for( int ib = 0, nb = vR.size(); ib < nb; ++ib ) {
-
-        const IMRO_ROI  &B = vR[ib];
-
-        int c0 = B.c_0(),
-            cL = B.c_lim( _ncolhwr );
-
-        for( int r = B.r0; r < B.rLim; ++r ) {
-
-            for( int c = c0; c < cL; ++c )
-                b.setBit( edit_site2Chan( IMRO_Site( B.s, c, r ) ) );
         }
     }
 }
@@ -1168,6 +1205,11 @@ bool IMROTbl::pnToType( int &type, const QString &pn )
             case 1031:  // NHP phase 2 (active) 45 mm, SOI125 el 4416
             case 1032:  // NHP phase 2 (active) 45 mm, SOI115 / 125 linear, cap
             case 1033:  // NHP phase 2 (active) 45 mm, SOI115 / 125 linear sterilized, cap
+            case 1040:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with silicon cap, 35 um shank thickness
+            case 1041:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with 1.0 metal cap, 35 um shank thickness
+            case 1042:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with 2.0 metal cap, 35 um shank thickness
+            case 1050:  // Neuropixels 1.0 NHP MAX long, tube around shank, linear, probe with 1.0 metal cap
+            case 1051:  // Neuropixels 1.0 NHP MAX long, tube around shank, linear, probe with 2.0 metal cap
                 type = 1030;
                 supp = true;
                 break;
@@ -1201,7 +1243,8 @@ bool IMROTbl::pnToType( int &type, const QString &pn )
                 type = 1200;
                 supp = true;
                 break;
-            case 1300:  // Opto
+            case 1300:  // Optopix phase1
+            case 1400:  // Opto-II pre-Alpha
                 type = 1300;
                 supp = true;
                 break;
@@ -1225,25 +1268,34 @@ bool IMROTbl::pnToType( int &type, const QString &pn )
                 type = 2013;
                 supp = true;
                 break;
-            case 2020:  // Neuropixels 2.0 quad base (Ph 2C)
-            case 2021:  // Neuropixels 2.0 quad base (Ph 2C) with cap
+            case 2020:  // Neuropixels 2.0 multi shank probe quad base (Ph 2C)
+            case 2021:  // Neuropixels 2.0 multi shank probe quad base with cap (Ph 2C)
                 type = 2020;
                 supp = true;
                 break;
-            case 3000:  // Passive NXT probe
+            case 2022:  // Neuropixels 2.0 multi shank probe quad base NHP with cap (Ph 2C), cabling, sharpened, sterile packaging
+                type = 2022;
+                supp = true;
+                break;
+            case 3000:  // Passive NP3 probe
                 type = 1200;
                 supp = true;
                 break;
-            case 3010:  // NXT single shank (Ph 1B)
-            case 3011:  // NXT single shank (Ph 1B) with cap
+            case 3010:  // Neuropixels NP3 phase1B single shank silicon cap
+            case 3011:  // Neuropixels NP3 phase1B single shank metal cap
                 type = 3010;
                 supp = true;
                 break;
-            case 3020:  // NXT multishank (Ph 1B)
-            case 3021:  // NXT multishank (Ph 1B) with cap
-            case 3022:  // NXT multishank (Pre A) with cap
+            case 3020:  // Neuropixels NP3 phase1B multishank silicon cap
+            case 3021:  // Neuropixels NP3 phase1B multishank metal cap
                 type = 3020;
                 supp = true;
+                break;
+            case 3022:  // Neuropixels NP3 pre-alpha multishank silicon cap
+                type = 3022;
+                supp = true;
+                break;
+            default:
                 break;
         }
     }
@@ -1295,6 +1347,11 @@ IMROTbl* IMROTbl::alloc( const QString &pn )
             case 1031:  // NHP phase 2 (active) 45 mm, SOI125 el 4416
             case 1032:  // NHP phase 2 (active) 45 mm, SOI115 / 125 linear, cap
             case 1033:  // NHP phase 2 (active) 45 mm, SOI115 / 125 linear sterilized, cap
+            case 1040:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with silicon cap, 35 um shank thickness
+            case 1041:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with 1.0 metal cap, 35 um shank thickness
+            case 1042:  // Neuropixels 1.0 NHP MAX long, tube underneath shank, linear, probe with 2.0 metal cap, 35 um shank thickness
+            case 1050:  // Neuropixels 1.0 NHP MAX long, tube around shank, linear, probe with 1.0 metal cap
+            case 1051:  // Neuropixels 1.0 NHP MAX long, tube around shank, linear, probe with 2.0 metal cap
                 return new IMROTbl_T1030( pn );
             case 1100:  // UHD phase 1 el 384
                 return new IMROTbl_T1100( pn );
@@ -1310,11 +1367,12 @@ IMROTbl* IMROTbl::alloc( const QString &pn )
                 return new IMROTbl_T1123( pn );
             case 1200:  // NHP 128 channel analog 25mm
             case 1210:  // NHP 128 channel analog 45mm
-            case 3000:  // Passive NXT probe
+            case 3000:  // Passive NP3 probe
                 return new IMROTbl_T1200( pn );
             case 1221:  // Custom layout
                 return new IMROTbl_T1221( pn );
-            case 1300:  // Opto
+            case 1300:  // Optopix phase1
+            case 1400:  // Opto-II pre-Alpha
                 return new IMROTbl_T1300( pn );
             case 2000:  // NP 2.0 SS scrambled el 1280
                 return new IMROTbl_T21( pn );
@@ -1328,16 +1386,19 @@ IMROTbl* IMROTbl::alloc( const QString &pn )
             case 2013:  // Neuropixels 2.0 multishank probe
             case 2014:  // Neuropixels 2.0 multishank probe with cap
                 return new IMROTbl_T2013( pn );
-            case 2020:  // Neuropixels 2.0 quad base (Ph 2C)
-            case 2021:  // Neuropixels 2.0 quad base (Ph 2C) with cap
+            case 2020:  // Neuropixels 2.0 multi shank probe quad base (Ph 2C)
+            case 2021:  // Neuropixels 2.0 multi shank probe quad base with cap (Ph 2C)
                 return new IMROTbl_T2020( pn );
-            case 3010:  // NXT single shank (Ph 1B)
-            case 3011:  // NXT single shank (Ph 1B) with cap
+            case 2022:  // Neuropixels 2.0 multi shank probe quad base NHP with cap (Ph 2C), cabling, sharpened, sterile packaging
+                return new IMROTbl_T2022( pn );
+            case 3010:  // Neuropixels NP3 phase1B single shank silicon cap
+            case 3011:  // Neuropixels NP3 phase1B single shank metal cap
                 return new IMROTbl_T3010( pn );
-            case 3020:  // NXT multishank (Ph 1B)
-            case 3021:  // NXT multishank (Ph 1B) with cap
-            case 3022:  // NXT multishank (Pre A) with cap
+            case 3020:  // Neuropixels NP3 phase1B multishank silicon cap
+            case 3021:  // Neuropixels NP3 phase1B multishank metal cap
                 return new IMROTbl_T3020( pn );
+            case 3022:  // Neuropixels NP3 pre-alpha multishank silicon cap
+                return new IMROTbl_T3022( pn );
             default:
                 return 0;
         }
@@ -1355,22 +1416,26 @@ QString IMROTbl::default_imroLE( int type )
         case 21:
         case 2003:
         case 2020:
-        case 3010: return "*Default (bank 0, ref ext)";
+        case 2022:
+        case 3010:  return "*Default (bank 0, ref ext)";
         case 24:
-        case 2013: return "*Default (shnk 0, bank 0, ref ext)";
-        case 3020: return "*Default (shnk 0+1, bank 0, ref ext)";
-        case -3: return "*Default (bank 0, ref ext, gain 500/250)";
-        default: return "*Default (bank 0, ref ext, gain 500/250, flt on)";
+        case 2013:  return "*Default (shnk 0, bank 0, ref ext)";
+        case 3020:
+        case 3022:  return "*Default (shnk 0+1, bank 0, ref ext)";
+        case -3:    return "*Default (bank 0, ref ext, gain 500/250)";
+        default:    return "*Default (bank 0, ref ext, gain 500/250, flt on)";
     }
 }
 
 
 int IMROTbl::bscpnToTech( const QString &pn )
 {
-    if( pn.isEmpty() || pn == "" || pn == "<empty>" )
-        return t_tech_opto;
+    if( pn == "sim" )
+        return t_tech_sim;
+    else if( pn == "NPOPTO_BS_00" || pn.isEmpty() || pn == "" || pn == "<empty>" )
+        return t_tech_opto_p1;
     else if( pn == "NPNXT_QBSC_01" )
-        return t_tech_nxt;
+        return t_tech_np3_pa;
 
     return t_tech_std;  // "NP2_QBSC_00", OneBox
 }
@@ -1391,17 +1456,21 @@ int IMROTbl::bscpnToTech( const QString &pn )
 //
 // OPTO_HS_00       // OPTO-1
 //
-// NPNXT_HS_03      // NXT pre-pre-alpha (2-dock, OBX-only)
-// NPNXT_HS_04      // NXT pre-alpha (1-dock, PXI-only)
+// NPNXT_HS_03      // NP3 pre-pre-alpha (2-dock, OBX-only)
+// NPNXT_HS_04      // NP3 pre-alpha (1-dock, PXI-only)
 //
 int IMROTbl::hspnToTech( const QString &pn )
 {
-    if( pn == "NPM_HS_32" || pn == "NPM_HS_32_ext" || pn == "NPM_HSTC_ext" )
+    if( pn == "sim" )
+        return t_tech_sim;
+    else if( pn == "NPM_HS_32" || pn == "NPM_HS_32_ext" || pn == "NPM_HSTC_ext" )
         return t_tech_qb;
     else if( pn == "OPTO_HS_00" )
-        return t_tech_opto;
-    else if( pn == "NPNXT_HS_03" || pn == "NPNXT_HS_04" )
-        return t_tech_nxt;
+        return t_tech_opto_p1;
+    else if( pn == "NPNXT_HS_03" )
+        return t_tech_np3_ppa;
+    else if( pn == "NPNXT_HS_04" )
+        return t_tech_np3_pa;
 
     return t_tech_std;
 }
@@ -1424,15 +1493,38 @@ int IMROTbl::prbpnToTech( const QString &pn )
 QString IMROTbl::strTech( int tech )
 {
     switch( tech ) {
-        case t_tech_sim:  return "sim";
-        case t_tech_std:  return "std";
-        case t_tech_qb:   return "qb";
-        case t_tech_opto: return "opto";
-        case t_tech_nxt:  return "nxt";
+        case t_tech_sim:        return "sim";
+        case t_tech_std:        return "std";
+        case t_tech_qb:         return "qb";
+        case t_tech_opto_p1:    return "opto";
+        case t_tech_np3_ppa:
+        case t_tech_np3_pa:     return "np3";
+        default:                return "unknown";
     }
 }
 
 
+// t_tech_opto_p1:
+// - type 1300
+// - Originally only NP1300
+// - NP1400 functionally same as NP1300
+// - NP1400, NP1300 use same HS
+// - NP1400 requires newer OPTO firmware, but...
+// - That new firmware also handles NP1300
+// - So both remain opto_p1
+//
+// t_tech_np3_ppa:
+// - type 3010, 3020
+// - OneBox-only
+// - API 4.0.0, 4.0.2
+// - Only {Janelia, JHU}
+//
+// t_tech_np3_pa:
+// - type 3022
+// - PXI-only
+// - API 4.1.0 - 4.1.3
+// - Only {Janelia, JHU, Princeton}
+//
 void IMROTbl::bscReqVers( QString &bsreq, QString &bscreq, int bsctech )
 {
     switch( bsctech ) {
@@ -1440,13 +1532,13 @@ void IMROTbl::bscReqVers( QString &bsreq, QString &bscreq, int bsctech )
             bsreq  = VERS_PXI_STD_BS;
             bscreq = VERS_PXI_STD_BSC;
             break;
-        case t_tech_opto:
-            bsreq  = VERS_PXI_OPTO_BS;
-            bscreq = VERS_PXI_OPTO_BSC;
+        case t_tech_opto_p1:
+            bsreq  = VERS_PXI_OPTO_P1_BS;
+            bscreq = VERS_PXI_OPTO_P1_BSC;
             break;
-        case t_tech_nxt:
-            bsreq  = VERS_PXI_NXT_BS;
-            bscreq = VERS_PXI_NXT_BSC;
+        case t_tech_np3_pa:
+            bsreq  = VERS_PXI_NP3_PA_BS;
+            bscreq = VERS_PXI_NP3_PA_BSC;
             break;
         default:
             return;
@@ -1487,15 +1579,15 @@ void IMROTbl::bscCheckTech(
     Q_UNUSED( bsfw )
     Q_UNUSED( bscfw )
     Q_UNUSED( bsctech )
+    Q_UNUSED( slot )
 #endif
 }
 
 
 QString IMROTbl::hsCompatTech(
-    int     hstech,
-    int     bsctech,
-    int     slot,
-    int     port )
+    int             hstech,
+    int             bsctech,
+    const PAddr&    adr )
 {
     QString msg;
 
@@ -1508,22 +1600,26 @@ QString IMROTbl::hsCompatTech(
         if( hstech == t_tech_qb ) {
             if( bsctech != t_tech_std ) {
                 msg = QString(
-                "Quad headstage(slot %1, port %2)"
-                " can only run in a STD PXI module.")
-                .arg( slot ).arg( port );
+                "Quad headstage(%1) can only run in a STD PXI module.")
+                .arg( adr.tx_sp() );
             }
         }
-        else if( hstech == t_tech_opto ) {
+        else if( hstech == t_tech_opto_p1 ) {
             msg = QString(
-            "OPTO headstage(slot %1, port %2)"
-            " can only run in an OPTO PXI module.")
-            .arg( slot ).arg( port );
+            "OPTO_P1 headstage(%1) can only run in an OPTO_P1 PXI module.")
+            .arg( adr.tx_sp() );
         }
-        else {
+        else if( hstech == t_tech_np3_ppa ) {
+            if( bsctech != t_tech_std ) {
+                msg = QString(
+                "NP3-PPA headstage(%1) can only run in OneBox.")
+                .arg( adr.tx_sp() );
+            }
+        }
+        else {  // t_tech_np3_pa
             msg = QString(
-            "NXT headstage(slot %1, port %2)"
-            " can only run in an NXT PXI module.")
-            .arg( slot ).arg( port );
+            "NP3-PA headstage(%1) can only run in NP3-PA PXI module.")
+            .arg( adr.tx_sp() );
         }
     }
 
@@ -1532,11 +1628,9 @@ QString IMROTbl::hsCompatTech(
 
 
 QString IMROTbl::prbCompatTech(
-    int     prbtech,
-    int     bsctech,
-    int     slot,
-    int     port,
-    int     dock )
+    int             prbtech,
+    int             bsctech,
+    const PAddr&    adr )
 {
     QString msg;
 
@@ -1549,22 +1643,26 @@ QString IMROTbl::prbCompatTech(
         if( prbtech == t_tech_qb ) {
             if( bsctech != t_tech_std ) {
                 msg = QString(
-                "Quad probe(slot %1, port %2, dock %3)"
-                " can only run in a STD PXI module.")
-                .arg( slot ).arg( port ).arg( dock );
+                "Quad probe(%1) can only run in a STD PXI module.")
+                .arg( adr.tx_spd() );
             }
         }
-        else if( prbtech == t_tech_opto ) {
+        else if( prbtech == t_tech_opto_p1 ) {
             msg = QString(
-            "OPTO probe(slot %1, port %2, dock %3)"
-            " can only run in an OPTO PXI module.")
-            .arg( slot ).arg( port ).arg( dock );
+            "OPTO_P1 probe(%1) can only run in an OPTO_P1 PXI module.")
+            .arg( adr.tx_spd() );
         }
-        else {
+        else if( prbtech == t_tech_np3_ppa ) {
+            if( bsctech != t_tech_std ) {
+                msg = QString(
+                "NP3-PPA probe(%1) can only run in OneBox.")
+                .arg( adr.tx_spd() );
+            }
+        }
+        else {  // t_tech_np3_pa
             msg = QString(
-            "NXT probe(slot %1, port %2, dock %3)"
-            " can only run in an NXT PXI module.")
-            .arg( slot ).arg( port ).arg( dock );
+            "NP3-PA probe(%1) can only run in NP3-PA PXI module.")
+            .arg( adr.tx_spd() );
         }
     }
 

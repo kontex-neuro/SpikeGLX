@@ -58,6 +58,8 @@ GraphsWindow::GraphsWindow( const DAQ::Params &p, int igw )
     :   QMainWindow(0), p(p), tbar(0), LED(0),
         lW(0), rW(0), TTLCC(0), soctl(0), igw(igw)
 {
+    setAttribute( Qt::WA_DeleteOnClose, false );
+
 // Install widgets
 
     if( igw == 0 ) {
@@ -109,11 +111,15 @@ void GraphsWindow::predelete()
 {
 // ShankCtl save screen state
 
-    if( lW )
+    if( lW ) {
+        lW->setDeleting();
         lW->closeShanks();
+    }
 
-    if( rW )
+    if( rW ) {
+        rW->setDeleting();
         rW->closeShanks();
+    }
 
 // ME save screen state
 
@@ -219,10 +225,10 @@ void GraphsWindow::updateProbe( int ip, bool shankMap, bool chanMap )
 {
     int _ip;
 
-    if( lW && SEL->ljsip( _ip ) == 2 && _ip == ip )
+    if( lW && SEL->ljsip( _ip ) == jsIM && _ip == ip )
         lW->updateProbe( shankMap, chanMap );
 
-    if( rW && SEL->rjsip( _ip ) == 2 && _ip == ip )
+    if( rW && SEL->rjsip( _ip ) == jsIM && _ip == ip )
         rW->updateProbe( shankMap, chanMap );
 }
 
@@ -260,10 +266,10 @@ void GraphsWindow::remoteSetAnatomyPP( const QString &elems, int ip, int sk )
 {
     int _ip;
 
-    if( lW && SEL->ljsip( _ip ) == 2 && _ip == ip )
+    if( lW && SEL->ljsip( _ip ) == jsIM && _ip == ip )
         lW->setAnatomyPP( elems, sk );
 
-    if( rW && SEL->rjsip( _ip ) == 2 && _ip == ip )
+    if( rW && SEL->rjsip( _ip ) == jsIM && _ip == ip )
         rW->setAnatomyPP( elems, sk );
 }
 
@@ -296,8 +302,31 @@ void GraphsWindow::blinkTrigger()
 }
 
 
+// #define MEMTRACK
+#ifdef MEMTRACK
+#include <windows.h>
+#include <psapi.h>
+#endif
+
 void GraphsWindow::updateOnTime( const QString &s )
 {
+#ifdef MEMTRACK
+    {
+        static double   lastMonT = 0;
+        if( getTime() - lastMonT > 60 ) {
+            PROCESS_MEMORY_COUNTERS_EX info;
+            DWORD handleCount;
+            GetProcessMemoryInfo( GetCurrentProcess(),
+                (PROCESS_MEMORY_COUNTERS*)&info, sizeof(info) );
+            GetProcessHandleCount( GetCurrentProcess(), &handleCount );
+            double  pk = double(info.PeakWorkingSetSize) / (1024*1024*1024),
+                    cr = double(info.PrivateUsage) / (1024*1024*1024);
+            Log()<< " curGB= " << cr << " peakGB= " << pk << " handles " << handleCount;
+            lastMonT = getTime();
+        }
+    }
+#endif
+
     if( tbar )
         tbar->updateOnTime( s );
 }
@@ -385,6 +414,11 @@ bool GraphsWindow::eventFilter( QObject *watched, QEvent *event )
 
         if( e->modifiers() == Qt::ControlModifier ) {
 
+            if( e->key() == Qt::Key_Z ) {
+                mainApp()->act.raiseConsAct->trigger();
+                e->ignore();
+                return true;
+            }
             if( e->key() == Qt::Key_A ) {
                 mainApp()->act.aoDlgAct->trigger();
                 e->ignore();
@@ -506,7 +540,7 @@ void GraphsWindow::installLeft( QSplitter *sp )
     if( !SEL->lChanged() )
         return;
 
-    QWidget *w;
+    QWidget *w      = 0;
     int     ip, js  = SEL->ljsip( ip ),
             jpanel  = 2 * igw;
     bool    vis;
@@ -560,7 +594,7 @@ bool GraphsWindow::installRight( QSplitter *sp )
 
             if( SEL->rChanged() ) {
 
-                QWidget *w;
+                QWidget *w      = 0;
                 int     ip, js  = SEL->rjsip( ip ),
                         jpanel  = 2*igw + 1;
                 bool    vis     = rW->isShankVis();
@@ -604,7 +638,7 @@ bool GraphsWindow::installRight( QSplitter *sp )
 
     if( SEL->grid() ) {
 
-        QWidget *w;
+        QWidget *w      = 0;
         int     ip, js  = SEL->rjsip( ip ),
                 jpanel  = 2*igw + 1;
 
@@ -688,7 +722,7 @@ void GraphsWindow::saveScreenState() const
     STDSETTINGS( settings, "windowlayout" );
 
     settings.setValue(
-        QString("WinLayout_Graphs%1/geometry").arg( igw ), saveGeometry() );
+        QString("WinLayout_Graphs%1/geometry").arg( igw ), geomSave( this, -12, -54 ) );
     settings.setValue(
         QString("WinLayout_Graphs%1/windowState").arg( igw ), saveState() );
 }

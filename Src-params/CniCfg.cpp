@@ -324,6 +324,9 @@ void CniCfg::loadSettings( QSettings &S )
     isDualDevMode =
     S.value( "niDualDevMode", false ).toBool();
 
+    ll_NI =
+    S.value( "niLowLatency", false ).toBool();
+
     startEnable =
     S.value( "niStartEnable", false ).toBool();
 
@@ -365,6 +368,7 @@ void CniCfg::saveSettings( QSettings &S ) const
     S.setValue( "niAiTermConfig", int(termCfg) );
     S.setValue( "niEnabled", enabled );
     S.setValue( "niDualDevMode", isDualDevMode );
+    S.setValue( "niLowLatency", ll_NI );
     S.setValue( "niStartEnable", startEnable );
     S.setValue( "niStartLine", startLine );
     S.setValue( "niSnsShankMapFile", sns.shankMapFile );
@@ -1112,7 +1116,7 @@ QString CniCfg::devType( const QString &dev )
     return type;
 }
 #else
-QString CniCfg::devType( const QString &dev )
+QString CniCfg::devType( const QString & )
 {
     return SIMAIDEV;
 }
@@ -1588,10 +1592,8 @@ Error_Out:
     return e;
 }
 #else
-QString CniCfg::setDO( const QString &lines, quint32 bits )
+QString CniCfg::setDO( const QString &, quint32 )
 {
-    Q_UNUSED( lines )
-    Q_UNUSED( bits )
     return QString();
 }
 #endif

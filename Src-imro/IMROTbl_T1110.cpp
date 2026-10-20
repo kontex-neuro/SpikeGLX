@@ -1,5 +1,6 @@
 
 #include "IMROTbl_T1110.h"
+#include "Util.h"
 
 #ifdef HAVE_IMEC
 #include "IMEC/NeuropixAPI.h"
@@ -9,17 +10,18 @@ using namespace Neuropixels;
 #include <QIODevice>
 #include <QRegularExpression>
 #include <QTextStream>
+#include <QThread>
 
 /* ---------------------------------------------------------------- */
 /* struct IMROHdr ------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-// Pattern: "(type,colmode,refid,apgn,lfgn,apflt)"
+// Pattern: "(pn,colmode,refid,apgn,lfgn,apflt)"
 //
-QString IMROHdr_T1110::toString( int type ) const
+QString IMROHdr_T1110::toString( const QString& pn ) const
 {
     return QString("(%1,%2,%3,%4,%5,%6)")
-            .arg( type ).arg( colmode ).arg( refid )
+            .arg( pn ).arg( colmode ).arg( refid )
             .arg( apgn ).arg( lfgn ).arg( apflt );
 }
 
@@ -115,14 +117,14 @@ bool IMROTbl_T1110::isConnectedSame( const IMROTbl *rhs ) const
 }
 
 
-// Pattern: (type,colmode,refid,apgn,lfgn,apflt)(grp bankA bankB)()()...
+// Pattern: (pn,colmode,refid,apgn,lfgn,apflt)(grp bankA bankB)()()...
 //
 QString IMROTbl_T1110::toString() const
 {
     QString     s;
     QTextStream ts( &s, QIODevice::WriteOnly );
 
-    ts << ehdr.toString( type );
+    ts << ehdr.toString( pn );
 
     for( int ig = 0; ig < imType1110Groups; ++ig )
         ts << e[ig].toString( ig );
@@ -131,7 +133,7 @@ QString IMROTbl_T1110::toString() const
 }
 
 
-// Pattern: (type,colmode,refid,apgn,lfgn,apflt)(grp bankA bankB)()()...
+// Pattern: (pn,colmode,refid,apgn,lfgn,apflt)(grp bankA bankB)()()...
 //
 // Return true if file type compatible.
 //
@@ -154,14 +156,22 @@ bool IMROTbl_T1110::fromString( QString *msg, const QString &s )
         return false;
     }
 
-    int type = hl[0].toInt();
+    bool    type_ok;
 
-    if( type != imType1110Type ) {
-        if( msg ) {
-            *msg = QString("Wrong imro type[%1] for probe type[%2]")
-                    .arg( type ).arg( imType1110Type );
+    if( hl[0].toInt( &type_ok ) == imType1110Type && type_ok )
+        ;
+    else {
+        int type;
+        type_ok = pnToType( type, hl[0].trimmed() );
+
+        if( !type_ok || type != imType1110Type ) {
+            if( msg ) {
+                *msg =
+                QString("Wrong imro header id[%1] for probe pn[%2]")
+                .arg( hl[0].trimmed() ).arg( pn );
+            }
+            return false;
         }
-        return false;
     }
 
     ehdr = IMROHdr_T1110(
@@ -442,12 +452,7 @@ void IMROTbl_T1110::muxTable( int &nADC, int &nGrp, std::vector<int> &T ) const
 /* Hardware ------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-int IMROTbl_T1110::selectSites(
-    int     slot,
-    int     port,
-    int     dock,
-    bool    write,
-    bool    check ) const
+int IMROTbl_T1110::selectSites4( const PAddr& adr, int writeMode ) const
 {
 #ifdef HAVE_IMEC
 
@@ -457,7 +462,7 @@ int IMROTbl_T1110::selectSites(
 // Set column mode
 // ---------------
 
-    err = np_selectColumnPattern( slot, port, dock,
+    err = np_selectColumnPattern( adr.slot, adr.port, adr.dock,
             columnpattern_t(ehdr.colmode) );
 
     if( err != SUCCESS )
@@ -471,10 +476,13 @@ int IMROTbl_T1110::selectSites(
 
         const IMRODesc_T1110    E = e[ig];
 
-        if( ehdr.colmode == ALL )
-            err = np_selectElectrodeGroup( slot, port, dock, ig, E.bankA );
+        if( ehdr.colmode == ALL ) {
+            err = np_selectElectrodeGroup(
+                    adr.slot, adr.port, adr.dock, ig, E.bankA );
+        }
         else {
-            err = np_selectElectrodeGroupMask( slot, port, dock, ig,
+            err = np_selectElectrodeGroupMask(
+                    adr.slot, adr.port, adr.dock, ig,
                     electrodebanks_t((1<<E.bankA) + (1<<E.bankB)) );
         }
 
@@ -482,15 +490,37 @@ int IMROTbl_T1110::selectSites(
             return err;
     }
 
-    if( write )
-        np_writeProbeConfiguration( slot, port, dock, check );
+    if( writeMode ) {
+
+        for( int itry = 1; itry <= 10; ++itry ) {
+
+            err = np_writeProbeConfiguration(
+                    adr.slot, adr.port, adr.dock, writeMode == 1 );
+
+            if( err == SUCCESS ) {
+                if( itry > 1 ) {
+                    Warning() <<
+                    QString("Probe(%1): writeConfig() took %2 tries.")
+                    .arg( adr.tx_spd() ).arg( itry );
+                }
+                break;
+            }
+
+            QThread::msleep( 100 );
+        }
+
+        return err;
+    }
+#else
+    Q_UNUSED( adr )
+    Q_UNUSED( writeMode )
 #endif
 
     return 0;
 }
 
 
-int IMROTbl_T1110::selectRefs( int slot, int port, int dock ) const
+int IMROTbl_T1110::selectRefs4( const PAddr& adr ) const
 {
 #ifdef HAVE_IMEC
 // -----------------------------
@@ -501,12 +531,14 @@ int IMROTbl_T1110::selectRefs( int slot, int port, int dock ) const
 
         NP_ErrorCode    err;
 
-        err = np_setReference( slot, port, dock, ic,
+        err = np_setReference( adr.slot, adr.port, adr.dock, ic,
                 0, channelreference_t(ehdr.refid), 0 );
 
         if( err != SUCCESS )
             return err;
     }
+#else
+    Q_UNUSED( adr )
 #endif
 
     return 0;
@@ -514,7 +546,7 @@ int IMROTbl_T1110::selectRefs( int slot, int port, int dock ) const
 
 #if 1
 // True gain setter
-int IMROTbl_T1110::selectGains( int slot, int port, int dock ) const
+int IMROTbl_T1110::selectGains4( const PAddr& adr ) const
 {
 #ifdef HAVE_IMEC
 // -------------------------
@@ -525,7 +557,7 @@ int IMROTbl_T1110::selectGains( int slot, int port, int dock ) const
 
         NP_ErrorCode    err;
 
-        err = np_setGain( slot, port, dock, ic,
+        err = np_setGain( adr.slot, adr.port, adr.dock, ic,
                 gainToIdx( ehdr.apgn ),
                 gainToIdx( ehdr.lfgn ) );
 
@@ -544,7 +576,7 @@ int IMROTbl_T1110::selectGains( int slot, int port, int dock ) const
             lfidx = R->gainToIdx( 50 );
         }
 
-        err = np_setGain( P.slot, P.port, P.dock, ic,
+        err = np_setGain( adr.slot, adr.port, adr.dock, ic,
                 apidx,
                 lfidx );
 #endif
@@ -553,6 +585,8 @@ int IMROTbl_T1110::selectGains( int slot, int port, int dock ) const
         if( err != SUCCESS )
             return err;
     }
+#else
+    Q_UNUSED( adr )
 #endif
 
     return 0;
@@ -562,7 +596,7 @@ int IMROTbl_T1110::selectGains( int slot, int port, int dock ) const
 
 #if 0
 // Experiment setting gain by row or col
-int IMROTbl_T1110::selectGains( int slot, int port, int dock ) const
+int IMROTbl_T1110::selectGains4( const PAddr& adr ) const
 {
 #ifdef HAVE_IMEC
 
@@ -572,11 +606,13 @@ int IMROTbl_T1110::selectGains( int slot, int port, int dock ) const
 
         int idx = this->col( ic, 0 );
 
-        err = np_setGain( slot, port, dock, ic, idx, idx );
+        err = np_setGain( adr.slot, adr.port, adr.dock, ic, idx, idx );
 
         if( err != SUCCESS )
             return err;
     }
+#else
+    Q_UNUSED( adr )
 #endif
 
     return 0;
@@ -584,7 +620,7 @@ int IMROTbl_T1110::selectGains( int slot, int port, int dock ) const
 #endif
 
 
-int IMROTbl_T1110::selectAPFlts( int slot, int port, int dock ) const
+int IMROTbl_T1110::selectAPFlts4( const PAddr& adr ) const
 {
 #ifdef HAVE_IMEC
 // -------------------------
@@ -595,11 +631,14 @@ int IMROTbl_T1110::selectAPFlts( int slot, int port, int dock ) const
 
         NP_ErrorCode    err;
 
-        err = np_setAPCornerFrequency( slot, port, dock, ic, !ehdr.apflt );
+        err = np_setAPCornerFrequency(
+                adr.slot, adr.port, adr.dock, ic, !ehdr.apflt );
 
         if( err != SUCCESS )
             return err;
     }
+#else
+    Q_UNUSED( adr )
 #endif
 
     return 0;
@@ -675,11 +714,11 @@ bool IMROTbl_T1110::edit_Attr_canonical() const
 
 void IMROTbl_T1110::edit_exclude_1( tImroSites vX, const IMRO_Site &s ) const
 {
-    T1110Key    K = s2k[s];
+    const T1110Key  K = s2k[s];
 
     QMap<T1110Key,IMRO_Site>::const_iterator
-        it  = k2s.find( T1110Key( K.c, 0 ) ),
-        end = k2s.end();
+        it  = k2s.constFind( T1110Key( K.c, 0 ) ),
+        end = k2s.constEnd();
 
     for( ; it != end; ++it ) {
         const T1110Key  &ik = it.key();
@@ -708,7 +747,7 @@ void IMROTbl_T1110::edit_ROI2tbl( tconstImroROIs vR, const IMRO_Attr &A )
     e.clear();
     e.resize( imType1110Groups );
 
-    for( int ib = 0, nb = vR.size(); ib < nb; ++ib ) {
+    for( int ib = 0, nb = (int)vR.size(); ib < nb; ++ib ) {
 
         const IMRO_ROI  &B = vR[ib];
 

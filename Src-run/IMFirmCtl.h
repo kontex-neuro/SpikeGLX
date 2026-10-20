@@ -3,24 +3,21 @@
 
 #ifdef HAVE_IMEC
 
-#include <QObject>
+#include <QDialog>
 
 namespace Ui {
 class IMFirmDlg;
 }
 
-class QDialog;
-
 /* ---------------------------------------------------------------- */
 /* Types ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-class IMFirmCtl : public QObject
+class IMFirmCtl : public QDialog
 {
     Q_OBJECT
 
 private:
-    QDialog         *dlg;
     Ui::IMFirmDlg   *firmUI;
     int             tech,
                     jobBits,    // {0=none,1=BS,2=BSC}
@@ -29,7 +26,7 @@ private:
                     barOffset;
 
 public:
-    IMFirmCtl( QObject *parent = 0 );
+    IMFirmCtl();
     virtual ~IMFirmCtl();
 
 private slots:
@@ -45,7 +42,7 @@ private:
     void verEval();
     bool paths( QString &bs, QString &bsc );
     QString verToBuild( const QString &vers );
-    static int callback( size_t bytes );
+    static int callback4( size_t bytes );
 };
 
 #endif  // HAVE_IMEC

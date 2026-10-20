@@ -11,8 +11,14 @@
 #include "ColorTTLCtl.h"
 #include "Subset.h"
 #include "SignalBlocker.h"
+
+#ifdef HAVE_IMEC
 #include "IMEC/NeuropixAPI.h"
 using namespace Neuropixels;
+#else
+#define TIP_REF 1
+#define INT_REF 2
+#endif
 
 #include <QMessageBox>
 #include <QComboBox>
@@ -31,6 +37,7 @@ using namespace Neuropixels;
 //
 ConfigCtl::ConfigCtl( QObject *parent )
     :   QObject(parent),
+        cfgDlg(0),
         cfgUI(0),
         devTab(0),
         imTab(0),
@@ -40,7 +47,6 @@ ConfigCtl::ConfigCtl( QObject *parent )
         gateTab(0),
         trigTab(0),
         snsTab(0),
-        cfgDlg(0),
         usingIM(false), usingOB(false),
         usingNI(false), validated(false)
 {
@@ -234,7 +240,7 @@ void ConfigCtl::graphSetsImroFile( const QString &file, int ip )
 
     E.imroFile = file;
 
-    if( validIMROTbl( err, E, ip, p.im.prbAll.srAtDetect ) ) {
+    if( validIMROTbl( err, E, ip, p.im.prbAll.srAtDetect, p.im.prbAll.isSvyRun, false ) ) {
 
         if( !E.roTbl->isConnectedSame( T_old ) )
             validImMaps( err, E, ip );
@@ -259,7 +265,7 @@ void ConfigCtl::graphSetsStdbyStr( const QString &sdtbyStr, int ip )
     if( validImStdbyBits( err, E, ip ) ) {
 
         E.sns.shankMap = E.sns.shankMap_orig;
-        E.sns.shankMap.andOutImStdby( E.stdbyBits );
+        E.sns.shankMap.andOutImStdby( E.stdbyBits() );
         imTab->updateProbe( E, ip );
         imTab->saveSettings();
     }
@@ -395,29 +401,32 @@ void ConfigCtl::graphSetsNiChanMap( const QString &cmFile )
 }
 
 
-void ConfigCtl::graphSetsImSaveStr( const QString &saveStr, int ip, bool lfPairChk )
+void ConfigCtl::graphSetsImSaveStr( const QString &saveStr, int ip, bool lfPairChk, bool exclBad )
 {
     DAQ::Params     &p  = acceptedParams;
     CimCfg::PrbEach &E  = p.im.prbj[ip];
     QString         oldStr, err;
-    bool            oldlfC;
+    bool            oldlfC, oldexc;
 
     oldStr = E.sns.uiSaveChanStr;
     oldlfC = p.sns.lfPairChk;
+    oldexc = p.sns.exclBadShks;
     E.sns.uiSaveChanStr = saveStr;
     p.sns.lfPairChk     = lfPairChk;
+    p.sns.exclBadShks   = exclBad;
 
     if( validImSaveBits( err, p, ip ) ) {
 
         imTab->updateSaveChans( E, ip );
         imTab->saveSettings();
 
-        if( lfPairChk != oldlfC )
+        if( lfPairChk != oldlfC || exclBad != oldexc )
             p.saveSettings();
     }
     else {
         E.sns.uiSaveChanStr = oldStr;
         p.sns.lfPairChk     = oldlfC;
+        p.sns.exclBadShks   = oldexc;
         Error() << err;
         validImSaveBits( err, p, ip );
     }
@@ -657,7 +666,13 @@ void ConfigCtl::streamCB_fillConfig( QComboBox *CB ) const
 }
 
 
-bool ConfigCtl::validIMROTbl( QString &err, CimCfg::PrbEach &E, int ip, bool srCheck ) const
+bool ConfigCtl::validIMROTbl(
+    QString         &err,
+    CimCfg::PrbEach &E,
+    int             ip,
+    bool            srChk,
+    bool            isSvy,
+    bool            warn ) const
 {
 // Pretties ini file, even if not using device
     if( E.imroFile.contains( "*" ) )
@@ -676,6 +691,8 @@ bool ConfigCtl::validIMROTbl( QString &err, CimCfg::PrbEach &E, int ip, bool srC
 
     IMROTbl *R = E.roTbl = IMROTbl::alloc( P.pn );
 
+    E.clrImroStdbyBits();
+
 // Set intended imro file
 
     if( E.imroFile.isEmpty() )
@@ -687,7 +704,7 @@ bool ConfigCtl::validIMROTbl( QString &err, CimCfg::PrbEach &E, int ip, bool srC
 
 // Check against SR
 
-    if( !srCheck )
+    if( !srChk )
         return true;
     if( P.sr_nok >= P.sr_nshk )
         return true;
@@ -695,64 +712,81 @@ bool ConfigCtl::validIMROTbl( QString &err, CimCfg::PrbEach &E, int ip, bool srC
         err = QString("Imec%1 All shanks broken.").arg( ip );
         return false;
     }
-    else if( R->apiFetchType() == t_fetch_qb ) {
+
+    int     nC          = R->nAP(),
+            tech        = IMROTbl::prbpnToTech( R->pn );
+    bool    checkElec   = !isSvy,
+            checkRefs   = true;
+
+    if( tech == t_tech_qb ) {
         QString s;
         for( int is = 0; is < P.sr_nshk; ++is ) {
             if( P.sr_mask & (1 << is) )
                 s += QString(" %1").arg( is );
         }
-        Warning() << QString("Imec%1: Quadbase with good shanks { %2 }.")
-                        .arg( ip ).arg( s.trimmed() );
-        Warning() << "You can run, but should ignore data from bad shanks.";
-        Warning() << "You can use the IMRO editor 'selective save' feature to"
-        " save channels exclusively from good shanks.";
-        return true;
+        checkElec = false;
+        checkRefs = false;
+        if( warn ) {
+            Warning() << QString("Imec%1: Quadbase with good shanks { %2 }.")
+                            .arg( ip ).arg( s.trimmed() );
+            Warning() << "You can run, but should ignore the data from bad shanks.";
+            Warning() << "The 'Save Channels' dialog has a policy checkbox:"
+            " 'Don't save channels on bad shanks'.";
+        }
+    }
+    else if( tech >= t_tech_np3_ppa ) {
+        QString s;
+        for( int is = 0; is < P.sr_nshk; ++is ) {
+            if( P.sr_mask & (1 << is) )
+                s += QString(" %1").arg( is );
+        }
+        checkElec = false;
+        if( warn ) {
+            Warning() << QString("Imec%1: NP3 with good shanks { %2 }.")
+                            .arg( ip ).arg( s.trimmed() );
+            Warning() << "You can run, but should ignore the data from bad shanks.";
+            Warning() << "The 'Save Channels' dialog has a policy checkbox:"
+            " 'Don't save channels on bad shanks'.";
+        }
     }
 
 // Electrodes
 
-    ShankMap    S;
-    QSet<int>   bad;
-    R->toShankMap_hwr( S );
+    QSet<int>   badShks = E.setImroStdbyBits( P.sr_mask );
 
-    for( int ie = 0, ne = S.e.size(); ie < ne; ++ie ) {
-        int shk = S.e[ie].s;
-        if( !(P.sr_mask & (1 << shk)) )
-            bad.insert( shk );
-    }
-
-    if( !bad.isEmpty() ) {
+    if( checkElec && !badShks.isEmpty() ) {
         QString s;
-        foreach( int shk, bad )
+        foreach( int shk, badShks )
             s += QString(" %1").arg( shk );
-        err = QString("Imec%1: Sites selected on broken shank-id { %2 }.")
+        err = QString("Imec%1: Sites selected on broken shank-ID { %2 }.")
                 .arg( ip ).arg( s.trimmed() );
         return false;
     }
 
 // Refs
 
-    uint8_t tips = 0;
+    if( checkRefs ) {
 
-    for( int ic = 0, nc = R->nAP(); ic < nc; ++ic ) {
+        uint8_t tips = 0;
 
-        int shank, bank, type = R->refTypeAndFields( shank, bank, ic );
-
-        if( type == TIP_REF || type == INT_REF )
-            tips |= (1 << shank);
-    }
-
-    if( tips && !(tips & P.sr_mask) ) {
-        QString s;
-        for( int is = 0; is < P.sr_nshk; ++is ) {
-            if( P.sr_mask & (1 << is) )
-                s += QString(" %1").arg( is );
+        for( int ic = 0; ic < nC; ++ic ) {
+            int shank, bank, type = R->refTypeAndFields( shank, bank, ic );
+            if( type == TIP_REF || type == INT_REF )
+                tips |= (1 << shank);
         }
-        err = QString(
-        "Imec%1: Uses tip (or on-shank) referencing...\r\n"
-        "but that must include one of shank-id { %2 }.")
-            .arg( ip ).arg( s.trimmed() );
-        return false;
+
+        if( tips && !(tips & P.sr_mask) ) {
+            QString s;
+            for( int is = 0; is < P.sr_nshk; ++is ) {
+                if( P.sr_mask & (1 << is) )
+                    s += QString(" %1").arg( is );
+            }
+            err = QString(
+            "Imec%1: Uses tip (or on-shank) referencing...\r\n"
+            "but that must include one of shank-ID { %2 }.")
+                .arg( ip ).arg( s.trimmed() );
+            return false;
+        }
     }
 
     return true;
@@ -763,7 +797,7 @@ bool ConfigCtl::validImMaps( QString &err, CimCfg::PrbEach &E, int ip ) const
 {
     validImShankMap( E );
 
-    return  validImChanMap( err, E, ip );
+    return validImChanMap( err, E, ip );
 }
 
 
@@ -849,17 +883,26 @@ bool ConfigCtl::diskParamsToQ( QString &err, DAQ::Params &q ) const
 //
 QString ConfigCtl::cmdSrvGetsSaveChansIm( int ip ) const
 {
-    QString     s;
-    QTextStream ts( &s, QIODevice::WriteOnly );
+    const DAQ::Params   &p  = acceptedParams;
+    QString             s;
+    QTextStream         ts( &s, QIODevice::WriteOnly );
 
-    if( ip < acceptedParams.stream_nIM() ) {
+    if( ip < p.stream_nIM() ) {
 
-        const QBitArray &B = acceptedParams.im.prbj[ip].sns.saveBits;
-        int             nb = B.size();
+        const CimCfg::PrbEach   &E = p.im.prbj[ip];
+        const QBitArray         *B;
+        QBitArray               bits;
 
-        for( int i = 0; i < nb; ++i ) {
+        if( E.imCumTypCnt[CimCfg::imSumNeural] == E.imCumTypCnt[CimCfg::imSumAP] ) {
+            bits    = E.saveBits( p.sns.exclBadShks );
+            B       = &bits;
+        }
+        else
+            B = &E.sns.saveBits;
 
-            if( B.testBit( i ) )
+        for( int i = 0, nb = B->size(); i < nb; ++i ) {
+
+            if( B->testBit( i ) )
                 ts << i << " ";
         }
     }
@@ -884,9 +927,8 @@ QString ConfigCtl::cmdSrvGetsSaveChansOb( int ip ) const
     if( ip < acceptedParams.stream_nOB() ) {
 
         const QBitArray &B = acceptedParams.im.get_iStrOneBox( ip ).sns.saveBits;
-        int             nb = B.size();
 
-        for( int i = 0; i < nb; ++i ) {
+        for( int i = 0, nb = B.size(); i < nb; ++i ) {
 
             if( B.testBit( i ) )
                 ts << i << " ";
@@ -910,9 +952,8 @@ QString ConfigCtl::cmdSrvGetsSaveChansNi() const
     QString         s;
     QTextStream     ts( &s, QIODevice::WriteOnly );
     const QBitArray &B = acceptedParams.ni.sns.saveBits;
-    int             nb = B.size();
 
-    for( int i = 0; i < nb; ++i ) {
+    for( int i = 0, nb = B.size(); i < nb; ++i ) {
 
         if( B.testBit( i ) )
             ts << i << " ";
@@ -938,12 +979,16 @@ QString ConfigCtl::cmdSrvGetsParamStr( int type, int ip ) const
         case 2: return acceptedParams.im.prbj[ip].remoteGetPrbEach();
         case 3: return acceptedParams.im.get_iStrOneBox( ip ).remoteGetObxEach();
     }
+
+    return QString();
 }
 
 
 // Return empty QString or error string.
-// Remote gets params of type:
+// Remote sets params of type:
 // {0=SETPARAMS, 1=SETPARAMSIMALL, 2=SETPARAMSIMPRB(ip), 3=SETPARAMSOBX(ip)}.
+//
+// Send: {paramString="", type=0} => verify acceptedParams.
 //
 QString ConfigCtl::cmdSrvSetsParamStr( const QString &paramString, int type, int ip )
 {
@@ -960,9 +1005,11 @@ QString ConfigCtl::cmdSrvSetsParamStr( const QString &paramString, int type, int
 
 // Then overwrite entries
 
-    switch( type ) {
-        case 0: DAQ::Params::remoteSetDAQParams( paramString ); break;
-        case 1: CimCfg::PrbAll::remoteSetPrbAll( paramString ); break;
+    if( !paramString.isEmpty() ) {
+        switch( type ) {
+            case 0: DAQ::Params::remoteSetDAQParams( paramString ); break;
+            case 1: CimCfg::PrbAll::remoteSetPrbAll( paramString ); break;
+        }
     }
 
 // ----------------------
@@ -1072,6 +1119,176 @@ QString ConfigCtl::cmdSrvSetsParamStr( const QString &paramString, int type, int
     }
 
     return err;
+}
+
+
+// Format:        (device)...(device)
+// Passive probe: (slot,port,PN,SN) e.g. (2,1,NP1200,12709120122)
+// Regular probe: (slot,port,dock)  e.g. (2,1,1)
+// OneBox XIO:    (slot,obx)        e.g. (21,obx)
+// NI-DAQ:        (nidq)            e.g. (nidq)
+//
+QString ConfigCtl::cmdSrvSelectsDevices( const QString &devstring, int errlvl )
+{
+    ERRLVL      R( errlvl );
+    DAQ::Params p;
+
+// ------------
+// Default data
+// ------------
+
+    prbTab.loadProbeSRates();
+    prbTab.loadOneBoxSRates();
+    prbTab.loadProbeTable();
+    acceptedParams.loadSettings();  // imSRAtDetect
+    p.loadSettings();
+
+// -------------
+// Clear devices
+// -------------
+
+// (1) Clear table data.
+// (2) Use devstring to set checks and passive (pn,sn).
+// (3) Skip clearing again in detect().
+
+    prbTab.init();          // clear all but checkboxes
+    prbTab.uncheckAll();    // clear checkboxes
+    p.im.enabled = false;
+    p.ni.enabled = false;
+
+// ------------------
+// Apply user devices
+// ------------------
+
+    QStringList prn  = devstring.split(
+                        QRegularExpression("^\\s*\\(|\\)\\s*\\(|\\)\\s*$"),
+                        Qt::SkipEmptyParts );
+    int         nprn = prn.size();
+
+    if( !nprn ) {
+        R.put("Devstring contains no (device) terms");
+        return R.err;
+    }
+
+    for( int iprn = 0; iprn < nprn; ++iprn ) {
+        QStringList tl = prn[iprn].split(
+                            QRegularExpression("^\\s+|\\s*,\\s*"),
+                            Qt::SkipEmptyParts );
+        int         nt = tl.size();
+
+        switch( nt ) {
+            case 1:
+                if( tl[0].toLower() == "nidq" )
+                    p.ni.enabled = true;
+                else {
+                    R.put(
+                    QString("Unknown device (%1), expected (nidq)")
+                    .arg( prn[iprn] ) );
+                    return R.err;
+                }
+                break;
+            case 2:
+                if( tl[1].toLower() == "obx" ) {
+                    int slot = tl[0].toInt();
+                    for( int k = 0, nk = prbTab.nTblEntries(); k < nk; ++k ) {
+                        CimCfg::ImProbeDat  &P = prbTab.mod_kTblEntry( k );
+                        if( P.adr.slot == slot && P.isOneBox() ) {
+                            P.enab          = true;
+                            p.im.enabled    = true;
+                            goto next_device;
+                        }
+                    }
+                    R.put(QString("Unknown device (%1)").arg( prn[iprn] ));
+                    return R.err;
+                }
+                else {
+                    R.put(
+                    QString("Unknown device (%1), expected (slot,obx)")
+                    .arg( prn[iprn] ) );
+                    return R.err;
+                }
+                break;
+            case 3:
+                {
+                    PAddr   A(tl[0].toInt(), tl[1].toInt(), tl[2].toInt());
+                    for( int k = 0, nk = prbTab.nTblEntries(); k < nk; ++k ) {
+                        CimCfg::ImProbeDat  &P = prbTab.mod_kTblEntry( k );
+                        if( P.adr == A ) {
+                            P.enab          = true;
+                            p.im.enabled    = true;
+                            goto next_device;
+                        }
+                    }
+                    R.put(QString("Unknown device (%1)").arg( prn[iprn] ));
+                    return R.err;
+                }
+                break;
+            case 4:
+                {
+                    QString pn   = tl[2];
+                    quint64 sn   = tl[3].toLongLong();
+                    PAddr   A( tl[0].toInt(), tl[1].toInt(), 1 );
+                    int     type;
+                    IMROTbl::pnToType( type, pn );
+                    if( type != 1200 ) {
+                        R.put(
+                        QString("Invalid passive probe part number (%1)")
+                        .arg( prn[iprn] ));
+                        return R.err;
+                    }
+                    for( int k = 0, nk = prbTab.nTblEntries(); k < nk; ++k ) {
+                        CimCfg::ImProbeDat  &P = prbTab.mod_kTblEntry( k );
+                        if( P.adr == A ) {
+                            P.pn            = pn;
+                            P.sn            = sn;
+                            P.enab          = true;
+                            p.im.enabled    = true;
+                            goto next_device;
+                        }
+                    }
+                    R.put(QString("Unknown device (%1)").arg( prn[iprn] ));
+                    return R.err;
+                }
+                break;
+            default:
+                R.put(QString("Bad device format (%1)").arg( prn[iprn] ));
+                return R.err;
+        }
+next_device:;
+    }
+
+// -----------
+// Init dialog
+// -----------
+
+    devTab->toGUI( p, true );
+    imTab->reset( p );
+    setNoDialogAccess();
+    syncTab->resetCalRunMode();
+
+// ------------
+// Start dialog
+// ------------
+
+    cfgDlg->show();
+
+// ------
+// Detect
+// ------
+
+    devTab->remoteDetect( R );
+
+// --------
+// Validate
+// --------
+
+    if( R.err.isEmpty() ) {
+        QString err;
+        if( !valid( err ) )
+            R.put(QString("Verify Error [%1]").arg( err ));
+    }
+
+    return R.err;
 }
 
 
@@ -1285,24 +1502,23 @@ bool ConfigCtl::validImLEDs( QString &err, DAQ::Params &q ) const
 
     for( int ip = np - 1; ip > 0; --ip ) {
 
-        const CimCfg::ImProbeDat  &P = prbTab.get_iProbe( ip );
+        const PAddr&    A2 = prbTab.get_iProbe( ip ).adr;
 
-        if( P.dock != 2 )
+        if( A2.dock != 2 )
             continue;
 
-        const CimCfg::ImProbeDat  &Q = prbTab.get_iProbe( ip -1 );
+        const PAddr&    A1 = prbTab.get_iProbe( ip - 1 ).adr;
 
-        if( Q.dock != 1 || Q.port != P.port || Q.slot != P.slot )
+        if( A1.dock != 1 || !A1.eq_sp( A2 ) )
             continue;
 
         if( q.im.prbj[ip].LEDEnable != q.im.prbj[ip - 1].LEDEnable ) {
 
             err =
             QString(
-            "Probes {%1,%2} are in the same headstage (slot %3, port %4)"
+            "Probes {%1,%2} are in the same headstage(%3)"
             " but their headstage LED settings do not match.")
-            .arg( ip - 1 ).arg( ip )
-            .arg( P.slot ).arg( P.port );
+            .arg( ip - 1 ).arg( ip ).arg( A2.tx_sp() );
             return false;
         }
     }
@@ -1316,7 +1532,7 @@ bool ConfigCtl::validImStdbyBits( QString &err, CimCfg::PrbEach &E, int ip ) con
     if( !usingIM )
         return true;
 
-    return E.deriveStdbyBits(
+    return E.deriveUserStdbyBits(
             err, E.imCumTypCnt[CimCfg::imSumAP], ip );
 }
 
@@ -1383,6 +1599,39 @@ bool ConfigCtl::validObChannels( QString &err, DAQ::Params &q, int istr ) const
         QString("Obx %1: XA and AO conflict; channels in both {%2}.")
         .arg( istr ).arg( Subset::bits2RngStr( bAI ) );
         return false;
+    }
+
+// A2D
+
+    QStringList sl = E.uiA2DStr.split(
+                        QRegularExpression("^\\s+|\\s*,\\s*"),
+                        Qt::SkipEmptyParts );
+
+    int n = sl.size();
+
+    if( n != imOBX_NCHN ) {
+        err =
+        QString("Obx requires %1 A2D thresholds '%2'.")
+        .arg( imOBX_NCHN ).arg( E.uiA2DStr );
+        return false;
+    }
+
+    for( int i = 0; i < imOBX_NCHN; ++i ) {
+
+        bool    ok;
+        double  T = sl[i].toDouble( &ok );
+        if( !ok ) {
+            err =
+            QString("Obx A2D threshold(%1) [%2] not a float (decimal number).")
+            .arg( i ).arg( sl[i] );
+            return false;
+        }
+        if( T < 0 ) {
+            err =
+            QString("Obx A2D threshold(%1) [%2] < 0.")
+            .arg( i ).arg( sl[i] );
+            return false;
+        }
     }
 
     return true;
@@ -1629,7 +1878,7 @@ bool ConfigCtl::validNiChannels(
         QString dev;
         CniCfg::parseDIStr( dev, doStartLine, q.ni.startLine );
 
-        if( dev == q.ni.dev1 && vcXD1.contains( doStartLine ) ) {
+        if( dev == q.ni.dev1 && vcXD1.contains( (uint)doStartLine ) ) {
 
             err =
             "Start output line cannot be used as a digital input"
@@ -1644,7 +1893,7 @@ bool ConfigCtl::validNiChannels(
 
         DAQ::SyncSource sourceIdx = syncTab->curSource();
 
-        if( sourceIdx == DAQ::eSyncSourceNI && vcXD1.contains( 0 ) ) {
+        if( sourceIdx == DAQ::eSyncSourceNI && vcXD1.contains( uint(0) ) ) {
 
             err =
             "Sync output line (0) cannot be used as a digital input"
@@ -1790,7 +2039,7 @@ bool ConfigCtl::validNiChannels(
 
     if( doStartLine >= 0 && vcXD2.count() ) {
 
-        if( vcXD2.contains( doStartLine ) ) {
+        if( vcXD2.contains( (uint)doStartLine ) ) {
 
             err =
             "Common start output line cannot be used as digital"
@@ -1814,7 +2063,7 @@ void ConfigCtl::validImShankMap( CimCfg::PrbEach &E ) const
         // Save in case stdby channels changed
         E.sns.shankMap_orig = M;
 
-        M.andOutImStdby( E.stdbyBits );
+        M.andOutImStdby( E.stdbyBits() );
     }
 }
 
@@ -2088,11 +2337,17 @@ bool ConfigCtl::validSyncTab( QString &err, DAQ::Params &q ) const
 
     if( usingIM ) {
 
-        if( (   // source not PXI
-                q.sync.sourceIdx < DAQ::eSyncSourceIM ||
-                !prbTab.isSlotPXIType( prbTab.getEnumSlot( q.sync.sourceIdx - DAQ::eSyncSourceIM ) )
-            )
-            && prbTab.anySlotPXIType() ) {
+        if( // source is PXI
+            q.sync.sourceIdx >= DAQ::eSyncSourceIM &&
+            prbTab.isSlotPXIType( prbTab.getEnumSlot( q.sync.sourceIdx - DAQ::eSyncSourceIM ) ) ) {
+
+            if( q.sync.sourcePeriod > 1 ) {
+                err =
+                "Sync tab: IM PXI sync source must use 1 second period.";
+                return false;
+            }
+        }
+        else if( prbTab.anySlotPXIType() ) {
 
             if( !prbTab.isSlotUsed( q.sync.imPXIInputSlot ) ) {
 
@@ -2192,7 +2447,7 @@ bool ConfigCtl::validSyncTab( QString &err, DAQ::Params &q ) const
             int xdbits1 = 8 * q.ni.xdBytes1;
 
             if( q.sync.niChan < xdbits1
-                && !vc1.contains( q.sync.niChan ) ) {
+                && !vc1.contains( (uint)q.sync.niChan ) ) {
 
                 err =
                 QString(
@@ -2204,7 +2459,7 @@ bool ConfigCtl::validSyncTab( QString &err, DAQ::Params &q ) const
             }
 
             if( q.sync.niChan >= xdbits1
-                && !vc2.contains( q.sync.niChan - xdbits1 ) ) {
+                && !vc2.contains( uint(q.sync.niChan - xdbits1) ) ) {
 
                 err =
                 QString(
@@ -2536,7 +2791,7 @@ bool ConfigCtl::validNiTriggering( QString &err, DAQ::Params &q ) const
         int xdbits1 = 8 * q.ni.xdBytes1;
 
         if( q.trgTTL.bit < xdbits1
-            && !vc1.contains( q.trgTTL.bit ) ) {
+            && !vc1.contains( (uint)q.trgTTL.bit ) ) {
 
             err =
             QString(
@@ -2548,7 +2803,7 @@ bool ConfigCtl::validNiTriggering( QString &err, DAQ::Params &q ) const
         }
 
         if( q.trgTTL.bit >= xdbits1
-            && !vc2.contains( q.trgTTL.bit - xdbits1 ) ) {
+            && !vc2.contains( uint(q.trgTTL.bit - xdbits1) ) ) {
 
             err =
             QString(
@@ -2634,7 +2889,7 @@ bool ConfigCtl::validDiskAvail( QString &err, DAQ::Params &q ) const
 
                 const CimCfg::PrbEach   &E = q.im.prbj[ip];
 
-                BPS += E.apSaveChanCount() * E.srate * 2;
+                BPS += E.apSaveChanCount( q.sns.exclBadShks ) * E.srate * 2;
 
                 if( E.lfIsSaving() )
                     BPS += E.lfSaveChanCount() * E.srate/12 * 2;
@@ -2895,7 +3150,7 @@ bool ConfigCtl::shankParamsToQ( QString &err, DAQ::Params &q, int ip ) const
 
     CimCfg::PrbEach &E = q.im.prbj[ip];
 
-    if( !validIMROTbl( err, E, ip, q.im.prbAll.srAtDetect ) )
+    if( !validIMROTbl( err, E, ip, q.im.prbAll.srAtDetect, q.im.prbAll.isSvyRun, true ) )
         return false;
 
     if( !validImStdbyBits( err, E, ip ) )
@@ -2956,7 +3211,7 @@ bool ConfigCtl::valid( QString &err, QWidget *parent, int iprb )
 
         CimCfg::PrbEach &E = q.im.prbj[ip];
 
-        if( !validIMROTbl( err, E, ip, q.im.prbAll.srAtDetect ) )
+        if( !validIMROTbl( err, E, ip, q.im.prbAll.srAtDetect, q.im.prbAll.isSvyRun, true ) )
             return false;
 
         if( !validImStdbyBits( err, E, ip ) )
@@ -3104,7 +3359,7 @@ void ConfigCtl::running_setProbe( DAQ::Params &q, int ip )
                     &E      = q.im.prbj[ip];
 
     bool    I = !E.roTbl->isConnectedSame( E0.roTbl ),
-            S = E.stdbyBits != E0.stdbyBits,
+            S = E.stdbyBits() != E0.stdbyBits(),
             C = E.sns.chanMapFile != E0.sns.chanMapFile;
 
     run->grfHardPause( true );

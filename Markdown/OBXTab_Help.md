@@ -7,6 +7,23 @@ you want to run and then clicked `Detect`.
 
 Use this tab to configure parameters for each OneBox, individually.
 
+**Topics:**
+
+* [OneBox Database](#onebox-database)
+* [Table Viewing and Sizing](#table-viewing-and-sizing)
+* [Measured Sample Rate](#measured-sample-rate)
+* [Editing](#editing)
+    + [XA Analog Channels](#xa-analog-channels)
+    + [A2D Thresholds](#a2d-thresholds)
+    + [XD Digital Lines](#xd-digital-lines)
+    + [AI Range](#ai-range)
+    + [AO Analog (DAC) Channels](#ao-analog-dac-channels)
+        + [AO Voltages](#ao-voltages)
+    + [Channel Map](#channel-map)
+    + [Save Channels](#save-channels)
+* [Default](#default)
+* [Copy](#copy)
+
 --------
 
 ## OneBox Database
@@ -38,6 +55,15 @@ database for future runs.
 
 --------
 
+## Measured Sample Rate
+
+Not editable.
+
+This is the OneBox's measured input sample rate as determined by
+the calibration procedures on the `Sync` tab (See User Manual).
+
+--------
+
 ## Editing
 
 * Select a table row, then click `Default`, or,
@@ -46,6 +72,7 @@ database for future runs.
 For each OneBox, you can edit its:
 
 * XA list of input analog (AI a.k.a. ADC) channels.
+* A2D list of 12 threshold voltages.
 * XD whether to acquire digital lines.
 * AI voltage range: +/- {2, 5, 10} volts.
 * AO list of output analog (DAC) channels.
@@ -56,16 +83,7 @@ More details below.
 
 --------
 
-## Measured Sample Rate
-
-Not editable.
-
-This is the OneBox's measured input sample rate as determined by
-the calibration procedures on the `Sync` tab (See User Manual).
-
---------
-
-## XA Analog Channels
+### XA Analog Channels
 
 Edit directly in the table cell by specifying a channel list,
 just as you do for saved channels. E.g., 0:3,7.
@@ -76,13 +94,20 @@ If desired, the XA box can be blank (specfying **NO** analog channels).
 
 --------
 
-## XD Digital Lines
+### A2D Thresholds
 
-If you enable the XD (digital) option, then, regardless of your XA channel
-list, **ALL 12** analog inputs are digitized using a fixed threshold value
-equal to 10% of: {2.5, 5, 10} as determined by your AI Range selection.
-The 12 resulting digital lines are read out together as the lowest 12 bits
-of a single 16-bit `XD` word.
+This is a list of exactly 12 voltages (V) for converting the 12 analog
+channels to TTL values in the XD word. These operate on both the XA and
+the AO channels.
+
+--------
+
+### XD Digital Lines
+
+If you enable the XD (digital) option, then **ALL 12** analog channels
+(both inputs and outputs) are digitized using your 12 **A2D threshold**
+voltages. The 12 resulting digital lines are read out together as the
+lowest 12 bits of a single 16-bit `XD` word.
 
 In other words, your Obx data stream either has no digital word, or it has
 a single digital word containing 12 digital lines.
@@ -95,14 +120,14 @@ device using indices: `(js,ip) = (1,ID)`.
 
 --------
 
-## AI Range
+### AI Range
 
 The selected scale +/- {2.5,5,10} volts is applied to all input analog
 channels.
 
 --------
 
-## AO Analog (DAC) Channels
+### AO Analog (DAC) Channels
 
 Edit directly in the table cell by specifying a channel list,
 just as you do for saved channels. E.g., 0:3,7.
@@ -118,30 +143,31 @@ AO channel list.
 >*It is flagged as an error if the same channel is in the XA and the AO list.*
 
 >**CAUTION: You might damage the OneBox or other equipment if you
-cross-connect inputs to outputs.**
+connect external voltage sources to OneBox channels that are configured for
+output (AO).**
 
 >Yes it is safe and permitted, to enable XD and specify AO channels.
-The digital lines for AO channels are disabled and read as zeros.
+The digital lines for both XA and AO channels are thresholded and recorded.
 
 A OneBox is configured for output if at least one AO channel is listed.
 In SDK remote interface functions you can access the output features for
 this device using its assigned `slot number`.
 
-### AO Voltages
+#### AO Voltages
 
 * Use the SDK during a run to set constant AO voltage levels: range +/- 5V.
 * All listed AO channels are initialized to zero when a run starts.
 
 --------
 
-## Channel Map
+### Channel Map
 
 This lets you group/sort/order the channels in SpikeGLX graph windows.
 It has no effect on how binary data are stored.
 
 --------
 
-## Save Channels
+### Save Channels
 
 Edit directly in the table cell by specifying a channel list.
 
@@ -165,6 +191,7 @@ and the sync channel.
 This is a handy way to set all of the editable fields:
 
 * XA: 0:11.
+* A2D: 0.25V (all channels).
 * XD: true.
 * AI range: 5V.
 * AO: blank.

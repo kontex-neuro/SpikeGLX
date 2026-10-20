@@ -39,6 +39,49 @@ namespace Util
 {
 
 /* ---------------------------------------------------------------- */
+/* ETW TRACE ------------------------------------------------------ */
+/* ---------------------------------------------------------------- */
+
+void etwRegister();
+void etwUnregister();
+
+void etwStartRecording();
+void etwStopRecording( int msMargin = 0 );
+
+class Logt
+{
+private:
+    QTextStream     stream;
+    QString         str;
+public:
+    Logt();
+    virtual ~Logt();
+
+    template <class T>
+    Logt &operator<<( const T &t ) {stream << t; return *this;}
+};
+
+/* ---------------------------------------------------------------- */
+/* Log messages to file ------------------------------------------- */
+/* ---------------------------------------------------------------- */
+
+class Logf
+{
+private:
+    static QString  fname;
+    QTextStream     stream;
+    QString         str;
+public:
+    Logf();
+    virtual ~Logf();
+
+    template <class T>
+    Logf &operator<<( const T &t ) {stream << t; return *this;}
+
+    static void setFName( const QString &name ) {fname = name;}
+};
+
+/* ---------------------------------------------------------------- */
 /* Log messages to console ---------------------------------------- */
 /* ---------------------------------------------------------------- */
 
@@ -279,6 +322,12 @@ QString getMyIPAddress();
 QString getHostName();
 
 /* ---------------------------------------------------------------- */
+/* Windows -------------------------------------------------------- */
+/* ---------------------------------------------------------------- */
+
+QByteArray geomSave( const QWidget *w, int dx, int dy );
+
+/* ---------------------------------------------------------------- */
 /* OpenGL --------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
@@ -286,10 +335,6 @@ QString glGetErrorString( int err );
 
 // True if named extension available
 bool hasOpenGLExtension( const char *ext_name );
-
-// Enable/disable vertical sync in OpenGL. Defaults to on in Windows,
-// off on Linux. Make sure the GL context is current when you call this!
-void setOpenGLVSyncMode( bool onoff );
 
 /* ---------------------------------------------------------------- */
 /* Execution environs --------------------------------------------- */
@@ -301,27 +346,27 @@ bool isWindows7OrLater();
 // Set application process to high priority
 void setHighPriority( bool on );
 
+// Set application long term sleep state
+void setStayAwake( bool on );
+
 // Set higher precision system timing on/off
 void setPreciseTiming( bool on );
 
 // Number of threads currently assigned to process
 int getNAssignedThreads();
 
-// Which processor calling thread is running on
+// Which processor is running calling thread
 int getCurProcessorIdx();
 
-// Mask-bits are p-cores on hybrid system; return zero if not hybrid
-quint64 pCoreAffinityMask();
+// Mask-bits: logical threads with highest nTop power levels
+quint64 coreAffinityMask( int nTop );
 
-// Mask-bits set which processors to run on
+// Mask-bits set which logical threads to run on
 void setProcessAffinityMask( quint64 mask );
 
-// Mask-bits set which processors to run on.
+// Mask-bits set which logical threads to run on.
 // Return previous mask, or zero if error.
 quint64 setCurrentThreadAffinityMask( quint64 mask );
-
-// Installed RAM as seen by 32-bit application
-double getRAMBytes32BitApp();
 
 // Installed RAM as seen by 64-bit application
 double getRAMBytes64BitApp();

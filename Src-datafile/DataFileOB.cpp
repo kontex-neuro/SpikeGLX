@@ -45,6 +45,21 @@ ChanMap* DataFileOB::chanMap() const
 }
 
 
+int DataFileOB::subclassGetAcqChanCount( const DAQ::Params &p )
+{
+    return p.stream_nChans( jsOB, ip );
+}
+
+
+void DataFileOB::subclassGetSavChanCount( const DAQ::Params &p )
+{
+    nSavedChans = 0;
+
+    if( subclassGetAcqChanCount( p ) )
+        nSavedChans = p.im.get_iStrOneBox( ip ).sns.saveBits.count( true );
+}
+
+
 // - sRate is this substream.
 // - nSavedChans is this substream.
 //
@@ -76,18 +91,20 @@ void DataFileOB::subclassStoreMetaData( const DAQ::Params &p )
     kvp["typeThis"]     = "obx";
     kvp["obSampRate"]   = sRate;
     kvp["obMaxInt"]     = 32768;
+    kvp["obLowLatency"] = p.im.prbAll.lowLatency;
     kvp["imTrgSource"]  = p.im.prbAll.trgSource;
     kvp["imTrgRising"]  = p.im.prbAll.trgRising;
     kvp["obAiRangeMin"] = E.range.rmin;
     kvp["obAiRangeMax"] = E.range.rmax;
+    kvp["obA2DThresh"]  = E.uiA2DStr;
 
     kvp["imDatApi"]         = T.api;
-    kvp["imDatBs_fw"]       = T.slot2Vers[P.slot].bsfw;
-    kvp["imDatBsc_pn"]      = T.slot2Vers[P.slot].bscpn;
-    kvp["imDatBsc_sn"]      = T.slot2Vers[P.slot].bscsn;
-    kvp["imDatBsc_hw"]      = T.slot2Vers[P.slot].bschw;
-    kvp["imDatBsc_fw"]      = T.slot2Vers[P.slot].bscfw;
-    kvp["imDatObx_slot"]    = P.slot;
+    kvp["imDatBs_fw"]       = T.slot2Vers[P.adr.slot].bsfw;
+    kvp["imDatBsc_pn"]      = T.slot2Vers[P.adr.slot].bscpn;
+    kvp["imDatBsc_sn"]      = T.slot2Vers[P.adr.slot].bscsn;
+    kvp["imDatBsc_hw"]      = T.slot2Vers[P.adr.slot].bschw;
+    kvp["imDatBsc_fw"]      = T.slot2Vers[P.adr.slot].bscfw;
+    kvp["imDatObx_slot"]    = P.adr.slot;
 
     const int   *cum = E.obCumTypCnt;
 
@@ -114,23 +131,6 @@ void DataFileOB::subclassStoreMetaData( const DAQ::Params &p )
 }
 
 
-int DataFileOB::subclassGetAcqChanCount( const DAQ::Params &p )
-{
-    return p.stream_nChans( jsOB, ip );
-}
-
-
-int DataFileOB::subclassGetSavChanCount( const DAQ::Params &p )
-{
-    int nSaved = 0;
-
-    if( subclassGetAcqChanCount( p ) )
-        nSaved = p.im.get_iStrOneBox( ip ).sns.saveBits.count( true );
-
-    return nSaved;
-}
-
-
 // snsXaDwSy = saved stream channel counts.
 //
 void DataFileOB::subclassSetSNSChanCounts(
@@ -154,17 +154,17 @@ void DataFileOB::subclassSetSNSChanCounts(
 
     memset( obEachTypeCnt, 0, CimCfg::obNTypes*sizeof(int) );
 
-    while( i < n && snsFileChans[i] < cum[CimCfg::obTypeXA] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CimCfg::obTypeXA] ) {
         ++obEachTypeCnt[CimCfg::obTypeXA];
         ++i;
     }
 
-    while( i < n && snsFileChans[i] < cum[CimCfg::obTypeXD] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CimCfg::obTypeXD] ) {
         ++obEachTypeCnt[CimCfg::obTypeXD];
         ++i;
     }
 
-    while( i < n && snsFileChans[i] < cum[CimCfg::obTypeSY] ) {
+    while( i < n && (int)snsFileChans[i] < cum[CimCfg::obTypeSY] ) {
         ++obEachTypeCnt[CimCfg::obTypeSY];
         ++i;
     }

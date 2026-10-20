@@ -59,8 +59,8 @@ void FVShankCtl_Im::exportHeat( QFile *f, const double *val )
 
 // Full-size probe map
 
-    for( int is = 0; is < smap->ns; ++is ) {
-        for( int ir = 0; ir < smap->nr; ++ir ) {
+    for( uint is = 0; is < smap->ns; ++is ) {
+        for( uint ir = 0; ir < smap->nr; ++ir ) {
             for( int ic = 0; ic < nchwr; ++ic ) {
                 if( ir & 1 )
                     T[ShankMapDesc(is,col2vis_od[ic],ir,0)] = -1;
@@ -72,7 +72,7 @@ void FVShankCtl_Im::exportHeat( QFile *f, const double *val )
 
 // Overwrite active entries
 
-    for( int i = 0, n = smap->e.size(); i < n; ++i ) {
+    for( int i = 0, n = (int)smap->e.size(); i < n; ++i ) {
         const ShankMapDesc  &E = smap->e[i];
         if( E.u )
             T[ShankMapDesc(E.s,E.c,E.r,0)] = val[i];

@@ -12,11 +12,11 @@
 #endif
 
 #include <QRegularExpression>
+#include <QThread>  // IWYU pragma: keep
 
 #define STOPCHECK   if( isStopped() ) return false;
 
 
-// @@@ FIX Leave buffers at defaults until understand better.
 // Setting is system-wide, affecting PXI and OneBox.
 // NP_PARAM_INPUT_LATENCY_US:   default 132, ~ 4 samples
 //
@@ -26,14 +26,18 @@
 //  up from screen saver.
 // - Performance looks stable at 100 and 132 (default), that was
 //  tested with eight NP2.0 probes in a single BS.
-// - Other values have not been tested.
+// - At higher values than 132 latency tuning tail slowly increases.
 //
-bool CimAcqImec::_aux_sizeStreamBufs()
+// Current logic:
+// - Actively set API4 to either 132 (default) or twice that for
+//  quad-base to reduce buffer backpressure events {POP, disparity}.
+//
+bool CimAcqImec::_aux_sizeStreamBufs( const CimCfg::ImProbeTable &T )
 {
-#if 0
     NP_ErrorCode    err;
 
-    err = np_setParameter( NP_PARAM_INPUT_LATENCY_US, 132 );
+    err = np_setParameter( NP_PARAM_INPUT_LATENCY_US,
+            (T.isAnyQuadBase() ? 264 : 132) );
 
     if( err != SUCCESS ) {
         runError(
@@ -41,7 +45,6 @@ bool CimAcqImec::_aux_sizeStreamBufs()
             .arg( makeErrorString( err ) ) );
         return false;
     }
-#endif
 
     return true;
 }
@@ -111,14 +114,20 @@ bool CimAcqImec::_aux_initObxSlot( int slot )
             return false;
         }
 
+        QStringList sl = E.uiA2DStr.split(
+                            QRegularExpression("^\\s+|\\s*,\\s*"),
+                            Qt::SkipEmptyParts );
+
         for( int ic = 0; ic < imOBX_NCHN; ++ic ) {
 
-            err = np_ADC_setComparatorThreshold( slot, ic, 0.1 * v, 0.1 * v );
+            double  T = sl[ic].toDouble();
+
+            err = np_ADC_setComparatorThreshold( slot, ic, T, T );
 
             if( err != SUCCESS ) {
                 runError(
                     QString("IMEC ADC_setComparatorThreshold(slot %1 chn %2 T %3)%4")
-                    .arg( slot ).arg( ic ).arg( 0.1 * v ).arg( makeErrorString( err ) ) );
+                    .arg( slot ).arg( ic ).arg( T ).arg( makeErrorString( err ) ) );
                 return false;
             }
         }
@@ -133,7 +142,7 @@ bool CimAcqImec::_aux_initObxSlot( int slot )
 
     for( int ic = 0; ic < imOBX_NCHN; ++ic ) {
 
-        bool    isDAC = vAO.contains( ic );
+        bool    isDAC = vAO.contains( (uint)ic );
 
         err = np_DAC_enableOutput( slot, ic, isDAC );
 
@@ -176,7 +185,7 @@ void CimAcqImec::_aux_doneObxSlot( int slot )
 
     for( int ic = 0; ic < imOBX_NCHN; ++ic ) {
 
-        if( vAO.contains( ic ) ) {
+        if( vAO.contains( (uint)ic ) ) {
             np_DAC_setVoltage( slot, ic, 0 );
             np_DAC_enableOutput( slot, ic, false );
         }
@@ -193,13 +202,49 @@ bool CimAcqImec::_aux_open( const CimCfg::ImProbeTable &T )
         if( T.simprb.isSimSlot( slot ) )
             continue;
 
-        NP_ErrorCode    err = np_openBS( slot );
+        if( 1 ) {
 
-        if( err != SUCCESS ) {
-            runError(
-                QString("IMEC openBS(slot %1)%2")
-                .arg( slot ).arg( makeErrorString( err ) ) );
-            return false;
+            NP_ErrorCode    err = np_openBS( slot );
+
+            if( err != SUCCESS ) {
+                runError(
+                    QString("IMEC openBS(slot %1)%2")
+                    .arg( slot ).arg( makeErrorString( err ) ) );
+                return false;
+            }
+
+            // ----------------------------------
+            // @@@ Experiment to fix NP3 timeouts
+            // ----------------------------------
+
+#if 0
+            if( T.slot2Vers[slot].bsctech == t_tech_np3_pa ) {
+                HardwareID      H;
+                int             np = p.stream_nIM();
+                NP_ErrorCode    res;
+                for( int itry = 1; itry <= 10; ++itry ) {
+                    np_closeBS( slot );
+                    QThread::msleep( 1000 );
+                    np_openBS( slot );
+                    QThread::msleep( 1000 );
+                    bool ok = true;
+                    for( int ip = 0; ip < np; ++ip ) {
+                        const CimCfg::ImProbeDat    &P = T.get_iProbe( ip );
+                        if( P.adr.slot != slot )
+                            continue;
+                        res = np_getFlexHardwareID( P.adr.slot, P.adr.port, 1, &H );
+                        Log()<<"run ip try result "<<ip<<" "<<itry<<" "<<res;
+                        if( res != Neuropixels::SUCCESS ) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if( ok )
+                        break;
+                    QThread::msleep( 200 );
+                }
+            }
+#endif
         }
 
         if( T.isSlotUSBType( slot ) ) {
@@ -245,7 +290,7 @@ bool CimAcqImec::_aux_setObxSyncAsOutput( int slot )
 
     NP_ErrorCode    err;
 
-    err = np_setSyncClockPeriod( slot, 1000 );
+    err = np_setSyncClockPeriod( slot, 1000 * p.sync.sourcePeriod );
 
     if( err != SUCCESS ) {
         runError(
@@ -299,33 +344,37 @@ bool CimAcqImec::_aux_setObxSyncAsInput( int slot )
 
 bool CimAcqImec::_aux_clrPXISync( int slot )
 {
-    NP_ErrorCode    err;
-
-    err = np_switchmatrix_clear( slot, SM_Output_StatusBit );
-
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_clear(slot %1, PXIBIT6SYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
+    if( 0 ) {
     }
+    else {
+        NP_ErrorCode    err;
 
-    err = np_switchmatrix_clear( slot, SM_Output_PXI7 );
+        err = np_switchmatrix_clear( slot, SM_Output_StatusBit );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_clear(slot %1, PXIBKPLSYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
-    }
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_clear(slot %1, PXIBIT6SYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
 
-    err = np_switchmatrix_clear( slot, SM_Output_SMA );
+        err = np_switchmatrix_clear( slot, SM_Output_PXI7 );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_clear(slot %1, PXISMASYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_clear(slot %1, PXIBKPLSYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
+
+        err = np_switchmatrix_clear( slot, SM_Output_SMA );
+
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_clear(slot %1, PXISMASYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -337,43 +386,47 @@ bool CimAcqImec::_aux_setPXISyncAsOutput( int slot )
     if( !_aux_clrPXISync( slot ) )
         return false;
 
-    NP_ErrorCode    err;
-
-    err = np_setSyncClockPeriod( slot, 1000 );
-
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC setSyncClockPeriod(slot %1)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
+    if( 0 ) {
     }
+    else {
+        NP_ErrorCode    err;
 
-    err = np_switchmatrix_set( slot,
-            SM_Output_StatusBit, SM_Input_SyncClk, true );
+        err = np_setSyncClockPeriod( slot, 1000 );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_set(slot %1, PXIOUTBIT6SYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
-    }
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC setSyncClockPeriod(slot %1)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
 
-    err = np_switchmatrix_set( slot, SM_Output_PXI7, SM_Input_SyncClk, true );
+        err = np_switchmatrix_set( slot,
+                SM_Output_StatusBit, SM_Input_SyncClk, true );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_set(slot %1, PXIOUTBKPLSYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
-    }
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_set(slot %1, PXIOUTBIT6SYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
 
-    err = np_switchmatrix_set( slot, SM_Output_SMA, SM_Input_SyncClk, true );
+        err = np_switchmatrix_set( slot, SM_Output_PXI7, SM_Input_SyncClk, true );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_set(slot %1, PXIOUTSMASYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_set(slot %1, PXIOUTBKPLSYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
+
+        err = np_switchmatrix_set( slot, SM_Output_SMA, SM_Input_SyncClk, true );
+
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_set(slot %1, PXIOUTSMASYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -385,24 +438,28 @@ bool CimAcqImec::_aux_setPXISyncAsInput( int slot )
     if( !_aux_clrPXISync( slot ) )
         return false;
 
-    NP_ErrorCode    err;
-
-    err = np_switchmatrix_set( slot, SM_Output_StatusBit, SM_Input_SMA, true );
-
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_set(slot %1, PXIINBIT6SYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
+    if( 0 ) {
     }
+    else {
+        NP_ErrorCode    err;
 
-    err = np_switchmatrix_set( slot, SM_Output_PXI7, SM_Input_SMA, true );
+        err = np_switchmatrix_set( slot, SM_Output_StatusBit, SM_Input_SMA, true );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_set(slot %1, PXIINBKPLSYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_set(slot %1, PXIINBIT6SYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
+
+        err = np_switchmatrix_set( slot, SM_Output_PXI7, SM_Input_SMA, true );
+
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_set(slot %1, PXIINBKPLSYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -414,15 +471,19 @@ bool CimAcqImec::_aux_setPXISyncAsListener( int slot )
     if( !_aux_clrPXISync( slot ) )
         return false;
 
-    NP_ErrorCode    err;
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err;
 
-    err = np_switchmatrix_set( slot, SM_Output_StatusBit, SM_Input_PXI7, true );
+        err = np_switchmatrix_set( slot, SM_Output_StatusBit, SM_Input_PXI7, true );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC switchmatrix_set(slot %1, PXILSTNBIT6SYNC)%2")
-            .arg( slot ).arg( makeErrorString( err ) ) );
-        return false;
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC switchmatrix_set(slot %1, PXILSTNBIT6SYNC)%2")
+                .arg( slot ).arg( makeErrorString( err ) ) );
+            return false;
+        }
     }
 
     return true;
@@ -613,9 +674,9 @@ closeMgr:
     return ok;
 
 #else   // VISA disabled
-
+    Q_UNUSED( vslots )
+    Q_UNUSED( srcSlot )
     return true;
-
 #endif
 }
 
@@ -696,7 +757,7 @@ bool CimAcqImec::_aux_config()
 {
     STOPCHECK;
 
-    if( !_aux_sizeStreamBufs() )
+    if( !_aux_sizeStreamBufs( T ) )
         return false;
 
     STEPAUX();

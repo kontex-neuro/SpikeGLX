@@ -68,8 +68,6 @@ SVGrafsM_Ob::SVGrafsM_Ob(
 
 void SVGrafsM_Ob::putSamps( vec_i16 &data, quint64 headCt )
 {
-    double  srate = p.stream_rate( jsOB, ip );
-
 #if 0
     double  tProf = getTime();
 #endif
@@ -105,6 +103,8 @@ void SVGrafsM_Ob::putSamps( vec_i16 &data, quint64 headCt )
 
     drawMtx.lock();
 
+    bool    drawBinMax = set.binMaxOn && dwnSmp > 1;
+
 // -------
 // Filters
 // -------
@@ -115,14 +115,15 @@ void SVGrafsM_Ob::putSamps( vec_i16 &data, quint64 headCt )
 
     if( set.txChkOn ) {
         Tx.updateLvl( &data[0], ntpts, dwnSmp );
-        Tx.apply( &data[0], ntpts, dwnSmp );
+        Tx.apply( &data[0], ntpts, (drawBinMax ? 1 : dwnSmp) );
     }
 
 // ---------------------
 // Append data to graphs
 // ---------------------
 
-    std::vector<float>  ybuf( ntpts );  // append en masse
+    std::vector<float>  ybuf( ntpts ),  // append en masse
+                        ybuf2( drawBinMax ? ntpts : 0 );
 
     theX->dataMtx.lock();
 
@@ -152,16 +153,71 @@ void SVGrafsM_Ob::putSamps( vec_i16 &data, quint64 headCt )
         qint16  *d  = &data[ic];
         int     ny  = 0;
 
+        ic2Y[ic].drawBinMax = false;
+
         if( ic < nAn ) {
 
             // ----------
             // Aux analog
             // ----------
 
-            for( int it = 0; it < ntpts; it += dwnSmp, d += dstep ) {
+            // ------
+            // BinMax
+            // ------
 
-                stat.add( *d );
-                ybuf[ny++] = *d * ysc;
+            // Within each bin, report both max and min
+            // values. This ensures spikes aren't missed.
+            // Max in ybuf, min in ybuf2.
+
+            if( drawBinMax ) {
+
+                int ndRem = ntpts;
+
+                ic2Y[ic].drawBinMax = true;
+
+                for( int it = 0; it < ntpts; it += dwnSmp ) {
+
+                    int val     = *d,
+                        vmax    = val,
+                        vmin    = val,
+                        binWid  = dwnSmp;
+
+                    stat.add( val );
+
+                    d += nC;
+
+                    if( ndRem < binWid )
+                        binWid = ndRem;
+
+                    for( int ib = 1; ib < binWid; ++ib, d += nC ) {
+
+                        val = *d;
+
+                        // By NOT statting every point in the bin:
+                        // (1) Stats agree for all binMax settings.
+                        // (2) BinMax ~30% faster.
+                        //
+                        // stat.add( val );
+
+                        if( val > vmax )
+                            vmax = val;
+                        else if( val < vmin )
+                            vmin = val;
+                    }
+
+                    ndRem -= binWid;
+
+                    ybuf[ny]  = vmax * ysc;
+                    ybuf2[ny] = vmin * ysc;
+                    ++ny;
+                }
+            }
+            else {
+                for( int it = 0; it < ntpts; it += dwnSmp, d += dstep ) {
+
+                    stat.add( *d );
+                    ybuf[ny++] = *d * ysc;
+                }
             }
         }
         else {
@@ -178,6 +234,9 @@ void SVGrafsM_Ob::putSamps( vec_i16 &data, quint64 headCt )
         // Renormalize x-coords -> consecutive indices.
 
         ic2Y[ic].yval.putData( &ybuf[0], ny );
+
+        if( ic2Y[ic].drawBinMax )
+            ic2Y[ic].yval2.putData( &ybuf2[0], ny );
     }
 
 // -----------------------
@@ -187,7 +246,7 @@ void SVGrafsM_Ob::putSamps( vec_i16 &data, quint64 headCt )
     theX->spanMtx.lock();
 
     double  span        = theX->spanSecs(),
-            TabsCursor  = (headCt + ntpts) / srate,
+            TabsCursor  = (headCt + ntpts) / p.stream_rate( jsOB, ip ),
             TwinCursor  = span * theX->Y[0]->yval.cursor()
                             / theX->Y[0]->yval.capacity();
 
@@ -222,35 +281,21 @@ void SVGrafsM_Ob::updateRHSFlags()
     QMutexLocker    ml( &drawMtx );
     QMutexLocker    ml2( &theX->dataMtx );
 
-// First consider only save flags for all channels
+// Init and do save flags
 
     const QBitArray &saveBits = p.im.get_iStrOneBox( ip ).sns.saveBits;
 
-    for( int ic = 0, nC = ic2Y.size(); ic < nC; ++ic ) {
+    for( int ic = 0, nC = (int)ic2Y.size(); ic < nC; ++ic )
+        ic2Y[ic].rhsLabel = (saveBits.testBit( ic ) ? rhsSave : 0);
 
-        MGraphY &Y = ic2Y[ic];
+// Audio
 
-        if( saveBits.testBit( ic ) )
-            Y.rhsLabel = "S";
-        else
-            Y.rhsLabel.clear();
-    }
+    std::vector<int>    vChan;
 
-// Next rewrite the few audio channels
+    if( mainApp()->getAOCtl()->uniqueChans( vChan, p.jsip2stream( jsOB, ip ) ) ) {
 
-    std::vector<int>    vAI;
-
-    if( mainApp()->getAOCtl()->uniqueAIs( vAI, p.jsip2stream( jsOB, ip ) ) ) {
-
-        for( int ic : vAI ) {
-
-            MGraphY &Y = ic2Y[ic];
-
-            if( saveBits.testBit( ic ) )
-                Y.rhsLabel = "A S";
-            else
-                Y.rhsLabel = "A  ";
-        }
+        for( int ic : vChan )
+            ic2Y[ic].rhsLabel |= rhsAudio;
     }
 }
 
@@ -290,75 +335,6 @@ void SVGrafsM_Ob::setLocalFilters( int &rin, int &rout, int iflt )
 /* ---------------------------------------------------------------- */
 /* Private slots -------------------------------------------------- */
 /* ---------------------------------------------------------------- */
-
-void SVGrafsM_Ob::myMouseOverGraph( double x, double y, int iy )
-{
-    if( iy < 0 || iy >= int(theX->Y.size()) ) {
-        timStatBar.latestString( "" );
-        return;
-    }
-
-    int     ic          = lastMouseOverChan = theX->Y[iy]->usrChan;
-    bool    isNowOver   = true;
-
-    if( ic < 0 || ic >= chanCount() ) {
-        timStatBar.latestString( "" );
-        return;
-    }
-
-    QWidget *w = QApplication::widgetAt( QCursor::pos() );
-
-    if( !w || !dynamic_cast<MGraph*>(w) )
-        isNowOver = false;
-
-    double      mean, rms, stdev;
-    QString     msg;
-    const char  *unit,
-                *swhere = (isNowOver ? "Mouse over" : "Last mouse-over");
-    int         h,
-                m;
-
-    h = int(x / 3600);
-    x = x - h * 3600;
-    m = x / 60;
-    x = x - m * 60;
-
-    if( ic < analogChanCount() ) {
-
-        // analog readout
-
-        computeGraphMouseOverVars( ic, y, mean, stdev, rms, unit );
-
-        msg = QString(
-            "%1 %2 @ pos (%3h%4m%5s, %6 %7)"
-            " -- {mean, rms, stdv} %7: {%8, %9, %10}")
-            .arg( swhere )
-            .arg( myChanName( ic ) )
-            .arg( h, 2, 10, QChar('0') )
-            .arg( m, 2, 10, QChar('0') )
-            .arg( x, 0, 'f', 3 )
-            .arg( y, 0, 'f', 4 )
-            .arg( unit )
-            .arg( mean, 0, 'f', 4 )
-            .arg( rms, 0, 'f', 4 )
-            .arg( stdev, 0, 'f', 4 );
-    }
-    else {
-
-        // digital readout
-
-        msg = QString(
-            "%1 %2 @ pos %3h%4m%5s")
-            .arg( swhere )
-            .arg( myChanName( ic ) )
-            .arg( h, 2, 10, QChar('0') )
-            .arg( m, 2, 10, QChar('0') )
-            .arg( x, 0, 'f', 3 );
-    }
-
-    timStatBar.latestString( msg );
-}
-
 
 void SVGrafsM_Ob::myClickGraph( double x, double y, int iy )
 {
@@ -471,7 +447,7 @@ QString SVGrafsM_Ob::myChanName( int ic ) const
 }
 
 
-const QBitArray& SVGrafsM_Ob::mySaveBits() const
+const QBitArray SVGrafsM_Ob::mySaveBits() const
 {
     return p.im.get_iStrOneBox( ip ).sns.saveBits;
 }
@@ -497,6 +473,49 @@ int SVGrafsM_Ob::mySetUsrTypes()
         ic2Y[ic].usrType = 2;
 
     return 2;
+}
+
+
+// Call this only for analog channels!
+//
+void SVGrafsM_Ob::computeGraphMouseOverVars(
+    int         ic,
+    double      &y,
+    double      &vmax,
+    double      &mean,
+    double      &stdev,
+    double      &rms,
+    const char* &unit ) const
+{
+    const GraphStats    &stat = ic2stat[ic];
+
+    y       = scalePlotValue( y );
+
+    drawMtx.lock();
+    mean    = scalePlotValue( stat.mean() );
+    stdev   = scalePlotValue( stat.stdDev() );
+    rms     = scalePlotValue( stat.rms() );
+    drawMtx.unlock();
+
+    vmax = p.im.get_iStrOneBox( ip ).range.rmax / ic2Y[ic].yscl;
+    unit = "V";
+
+    if( vmax < 0.001 ) {
+        y       *= 1e6;
+        vmax    *= 1e6;
+        mean    *= 1e6;
+        stdev   *= 1e6;
+        rms     *= 1e6;
+        unit     = "uV";
+    }
+    else if( vmax < 1.0 ) {
+        y       *= 1e3;
+        vmax    *= 1e3;
+        mean    *= 1e3;
+        stdev   *= 1e3;
+        rms     *= 1e3;
+        unit     = "mV";
+    }
 }
 
 
@@ -560,48 +579,6 @@ void SVGrafsM_Ob::setAudio( int LBR )
 double SVGrafsM_Ob::scalePlotValue( double v ) const
 {
     return p.im.get_iStrOneBox( ip ).range.unityToVolts( (v+1)/2 );
-}
-
-
-// Call this only for analog channels!
-//
-void SVGrafsM_Ob::computeGraphMouseOverVars(
-    int         ic,
-    double      &y,
-    double      &mean,
-    double      &stdev,
-    double      &rms,
-    const char* &unit ) const
-{
-    const GraphStats    &stat = ic2stat[ic];
-
-    double  vmax;
-
-    y       = scalePlotValue( y );
-
-    drawMtx.lock();
-    mean    = scalePlotValue( stat.mean() );
-    stdev   = scalePlotValue( stat.stdDev() );
-    rms     = scalePlotValue( stat.rms() );
-    drawMtx.unlock();
-
-    vmax = p.im.get_iStrOneBox( ip ).range.rmax / ic2Y[ic].yscl;
-    unit = "V";
-
-    if( vmax < 0.001 ) {
-        y       *= 1e6;
-        mean    *= 1e6;
-        stdev   *= 1e6;
-        rms     *= 1e6;
-        unit     = "uV";
-    }
-    else if( vmax < 1.0 ) {
-        y       *= 1e3;
-        mean    *= 1e3;
-        stdev   *= 1e3;
-        rms     *= 1e3;
-        unit     = "mV";
-    }
 }
 
 

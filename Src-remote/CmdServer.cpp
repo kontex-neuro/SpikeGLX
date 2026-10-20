@@ -268,6 +268,7 @@ ConfigCtl* CmdWorker::okjsip( const QString &cmd, int js, int ip )
             errMsg = QString("%1: obx stream-ip must be in range[0..%2].").arg( cmd ).arg( np - 1 );
             break;
         case jsIM:
+        case -jsIM:
             np = p.stream_nIM();
             if( !np ) {
                 errMsg = QString("%1: imec stream not enabled.").arg( cmd );
@@ -278,7 +279,7 @@ ConfigCtl* CmdWorker::okjsip( const QString &cmd, int js, int ip )
             errMsg = QString("%1: imec stream-ip must be in range[0..%2].").arg( cmd ).arg( np - 1 );
             break;
         default:
-            errMsg = QString("%1: stream-js must be in range [0..2].").arg( cmd );
+            errMsg = QString("%1: stream-js must be in set {-2,0,1,2}.").arg( cmd );
     }
 
     return 0;
@@ -295,12 +296,7 @@ ConfigCtl* CmdWorker::okStreamToks( const QString &cmd, int &js, int &ip, const 
     js = toks[0].toInt();
     ip = toks[1].toInt();
 
-    int absjs = js;
-
-    if( js == -jsIM && cmd == "FETCH" )
-        absjs = jsIM;
-
-    return okjsip( cmd, absjs, ip );
+    return okjsip( cmd, js, ip );
 }
 
 
@@ -385,6 +381,26 @@ void CmdWorker::getLastGT( QString &resp )
     mainApp()->getRun()->dfGetLastGT( g, t );
 
     resp = QString("%1 %2\n").arg( g ).arg( t );
+}
+
+
+void CmdWorker::getOneBoxAddrs( QString &resp )
+{
+    resp = "()";
+
+    ConfigCtl               *C  = mainApp()->cfgCtl();
+    CimCfg::ImProbeTable    &T  = C->prbTab;
+    int                     np  = T.nSelOneBox();
+
+    if( np ) {
+        resp.clear();
+        for( int ip = 0; ip < np; ++ip ) {
+            const CimCfg::ImProbeDat    &P = T.get_iOneBox( ip );
+            resp += QString("(%1,%2)").arg( ip ).arg( P.adr.slot );
+        }
+    }
+
+    resp += "\n";
 }
 
 
@@ -497,6 +513,28 @@ void CmdWorker::getParamsOneBox( QString &resp, const QStringList &toks )
 }
 
 
+void CmdWorker::getProbeAddrs( QString &resp )
+{
+    resp = "()";
+
+    ConfigCtl               *C  = mainApp()->cfgCtl();
+    CimCfg::ImProbeTable    &T  = C->prbTab;
+    int                     np  = T.nSelProbes();
+
+    if( np ) {
+        resp.clear();
+        for( int ip = 0; ip < np; ++ip ) {
+            const CimCfg::ImProbeDat    &P = T.get_iProbe( ip );
+            resp += QString("(%1,%2,%3,%4)")
+                    .arg( ip ).arg( P.adr.slot )
+                    .arg( P.adr.port ).arg( P.adr.dock );
+        }
+    }
+
+    resp += "\n";
+}
+
+
 void CmdWorker::getProbeList( QString &resp )
 {
     resp = "()";
@@ -572,6 +610,7 @@ void CmdWorker::getStreamAcqChans( QString &resp, const QStringList &toks )
             }
             break;
         case jsIM:
+        case -jsIM:
             {
                 const int*  cum = p.im.prbj[ip].imCumTypCnt;
                 int         AP, LF, SY;
@@ -600,10 +639,11 @@ void CmdWorker::getStreamI16ToVolts( QString &resp, const QStringList &toks )
     double              M;
 
     switch( js ) {
-        case jsNI: M = p.ni.int16ToV( 1, toks[2].toInt() ); break;
-        case jsOB: M = p.im.get_iStrOneBox( ip ).int16ToV( 1 ); break;
-        case jsIM: M = p.im.prbj[ip].intToV( 1, toks[2].toInt() ); break;
-        default: errMsg = "GETSTREAMI16TOVOLTS: js must be in range [0..2]."; return;
+        case jsNI:  M = p.ni.int16ToV( 1, toks[2].toInt() ); break;
+        case jsOB:  M = p.im.get_iStrOneBox( ip ).int16ToV( 1 ); break;
+        case jsIM:
+        case -jsIM: M = p.im.prbj[ip].intToV( 1, toks[2].toInt() ); break;
+        default: errMsg = "GETSTREAMI16TOVOLTS: js must be in set {-2,0,1,2}."; return;
     }
 
     resp = QString("%1\n").arg( M );
@@ -622,10 +662,11 @@ void CmdWorker::getStreamMaxInt( QString &resp, const QStringList &toks )
     int                 mx;
 
     switch( js ) {
-        case jsNI: mx = 32768; break;
-        case jsOB: mx = 32768; break;
-        case jsIM: mx = p.im.prbj[ip].roTbl->maxInt(); break;
-        default: errMsg = "GETSTREAMMAXINT: js must be in range [0..2]."; return;
+        case jsNI:  mx = 32768; break;
+        case jsOB:  mx = 32768; break;
+        case jsIM:
+        case -jsIM: mx = p.im.prbj[ip].roTbl->maxInt(); break;
+        default: errMsg = "GETSTREAMMAXINT: js must be in set {-2,0,1,2}."; return;
     }
 
     resp = QString("%1\n").arg( mx );
@@ -649,10 +690,11 @@ void CmdWorker::getStreamNP( QString &resp, const QStringList &toks )
     int                 np;
 
     switch( js ) {
-        case jsNI: np = p.stream_nNI(); break;
-        case jsOB: np = p.stream_nOB(); break;
-        case jsIM: np = p.stream_nIM(); break;
-        default: errMsg = "GETSTREAMNP: js must be in range [0..2]."; return;
+        case jsNI:  np = p.stream_nNI(); break;
+        case jsOB:  np = p.stream_nOB(); break;
+        case jsIM:
+        case -jsIM: np = p.stream_nIM(); break;
+        default: errMsg = "GETSTREAMNP: js must be in set {-2,0,1,2}."; return;
     }
 
     resp = QString("%1\n").arg( np );
@@ -668,7 +710,7 @@ void CmdWorker::getStreamSampleRate( QString &resp, const QStringList &toks )
         return;
 
     const DAQ::Params   &p = C->acceptedParams;
-    resp = QString("%1\n").arg( p.stream_rate( js, ip ), 0, 'f', 6 );
+    resp = QString("%1\n").arg( p.stream_rate( qAbs(js), ip ), 0, 'f', 6 );
 }
 
 
@@ -695,6 +737,7 @@ void CmdWorker::getStreamSaveChans( QString &resp, const QStringList &toks )
                 Q_ARG(int, ip) );
             break;
         case jsIM:
+        case -jsIM:
             QMetaObject::invokeMethod(
                 C, "cmdSrvGetsSaveChansIm",
                 Qt::BlockingQueuedConnection,
@@ -719,17 +762,18 @@ void CmdWorker::getStreamSN( QString &resp, const QStringList &toks )
                 const DAQ::Params           &p = C->acceptedParams;
                 const CimCfg::ImProbeDat    &P = C->prbTab.get_iOneBox(
                                                     p.im.obx_istr2isel( ip ) );
-                resp = QString("%1 %2\n").arg( P.obsn ).arg( P.slot );
+                resp = QString("%1 %2\n").arg( P.obsn ).arg( P.adr.slot );
             }
             break;
         case jsIM:
+        case -jsIM:
             {
                 const CimCfg::ImProbeDat    &P = C->prbTab.get_iProbe( ip );
                 resp = QString("%1 %2\n").arg( P.sn ).arg( P.type );
             }
             break;
         default:
-            errMsg = "GETSTREAMSN: Only valid for js = {1,2}.";
+            errMsg = "GETSTREAMSN: Only valid for js = {-2,1,2}.";
     }
 }
 
@@ -754,6 +798,7 @@ void CmdWorker::getStreamVoltageRange( QString &resp, const QStringList &toks )
             resp    = QString("%1 %2\n").arg( -V ).arg( V );
             break;
         case jsIM:
+        case -jsIM:
             V       = p.im.prbj[ip].roTbl->maxVolts();
             resp    = QString("%1 %2\n").arg( -V ).arg( V );
             break;
@@ -802,6 +847,9 @@ void CmdWorker::mapSample( QString &resp, const QStringList &toks )
 
     if( !(C = okjsip( "MAPSAMPLE (src)", srcjs, srcip )) )
         return;
+
+    dstjs = qAbs( dstjs );
+    srcjs = qAbs( srcjs );
 
     if( dstjs == srcjs && dstip == srcip ) {
         resp = toks.at( 2 ).trimmed() + "\n";
@@ -956,10 +1004,22 @@ void CmdWorker::fetch( const QStringList &toks )
     else if( toks.at( 4 ) == "-2#" ) {
 
         switch( js ) {
-            case jsNI:  chanBits = p.ni.sns.saveBits; break;
-            case jsOB:  chanBits = p.im.get_iStrOneBox( ip ).sns.saveBits; break;
+            case jsNI:
+                chanBits = p.ni.sns.saveBits;
+                break;
+            case jsOB:
+                chanBits = p.im.get_iStrOneBox( ip ).sns.saveBits;
+                break;
             case jsIM:
-            case -jsIM: chanBits = p.im.prbj[ip].sns.saveBits; break;
+            case -jsIM:
+                {
+                    const CimCfg::PrbEach   &E  = p.im.prbj[ip];
+                    if( E.imCumTypCnt[CimCfg::imSumNeural] == E.imCumTypCnt[CimCfg::imSumAP] )
+                        chanBits = E.saveBits( p.sns.exclBadShks );
+                    else
+                        chanBits = E.sns.saveBits;
+                }
+                break;
         }
     }
     else {
@@ -1015,7 +1075,7 @@ void CmdWorker::fetch( const QStringList &toks )
             return;
         }
 
-        size = data.size();
+        size = (int)data.size();
 
         if( size )
             break;
@@ -1056,7 +1116,7 @@ void CmdWorker::fetch( const QStringList &toks )
         if( dnsmp > 1 )
             Subset::downsample( data, data, nChans, dnsmp );
 
-        size = data.size();
+        size = (int)data.size();
     }
 
 // ----
@@ -1095,7 +1155,7 @@ void CmdWorker::getStreamShankMap( const QStringList &toks )
             return;
     }
 
-    ne = sm->e.size();
+    ne = (int)sm->e.size();
 
     SU.send(
         QString("SHANKMAP %1 %2 %3 %4\n")
@@ -1120,7 +1180,7 @@ void CmdWorker::getStreamShankMap( const QStringList &toks )
 // 0) channel string
 // 1) uint32 bits
 //
-void CmdWorker::niDOSet( const QStringList &toks )
+void CmdWorker::niDOSet( QStringList toks )
 {
     if( toks.size() < 2 ) {
         errMsg = "NIDOSET: Requires params {lines, bits}.";
@@ -1132,7 +1192,10 @@ void CmdWorker::niDOSet( const QStringList &toks )
     if( !app )
         return;
 
-    errMsg = CniCfg::setDO( toks.at( 0 ), toks.at( 1 ).toUInt() );
+    quint32 bits = toks.last().toUInt();
+    toks.pop_back();
+
+    errMsg = CniCfg::setDO( toks.join( "" ).trimmed(), bits );
 
     if( !errMsg.isEmpty() )
         errMsg = "NIDOSET: Look at Log window (debug mode) for details.";
@@ -1165,7 +1228,7 @@ void CmdWorker::niWaveArm( const QStringList &toks )
 // 1) wave string
 // 2) loop Boolean 0/1.
 //
-void CmdWorker::niWaveLoad( const QStringList &toks )
+void CmdWorker::niWaveLoad( QStringList toks )
 {
     if( toks.size() < 3 ) {
         errMsg = "NIWVLOAD: Requires params {outChan, wavename, loop}.";
@@ -1175,7 +1238,14 @@ void CmdWorker::niWaveLoad( const QStringList &toks )
     if( !okRunStarted( "NIWVLOAD" ) )
         return;
 
-    errMsg = CStim::ni_wave_download_file( toks[0], toks[1], toks[2].toInt() );
+    QString outChan = toks.first();
+    toks.pop_front();
+
+    int loop = toks.last().toInt();
+    toks.pop_back();
+
+    errMsg = CStim::ni_wave_download_file(
+                outChan, toks.join( " " ).trimmed(), loop );
 
     if( !errMsg.isEmpty() )
         errMsg = "NIWVLOAD: " + errMsg;
@@ -1186,7 +1256,7 @@ void CmdWorker::niWaveLoad( const QStringList &toks )
 // 0) outChan string
 // 1) start Boolean 0/1.
 //
-void CmdWorker::niWaveStartStop( const QStringList &toks )
+void CmdWorker::niWaveStartStop( QStringList toks )
 {
     if( toks.size() < 2 ) {
         errMsg = "NIWVSTSP: Requires params {outChan, start}.";
@@ -1196,7 +1266,10 @@ void CmdWorker::niWaveStartStop( const QStringList &toks )
     if( !okRunStarted( "NIWVSTSP" ) )
         return;
 
-    errMsg = CStim::ni_wave_start_stop( toks[0], toks[1].toInt() );
+    int start = toks.last().toInt();
+    toks.pop_back();
+
+    errMsg = CStim::ni_wave_start_stop( toks.join( "" ).trimmed(), start );
 
     if( !errMsg.isEmpty() )
         errMsg = "NIWVSTSP: " + errMsg;
@@ -1208,7 +1281,7 @@ void CmdWorker::niWaveStartStop( const QStringList &toks )
 // 1) slot
 // 2) chn_vlt string
 //
-void CmdWorker::obxAOSet( const QStringList &toks )
+void CmdWorker::obxAOSet( QStringList toks )
 {
     if( toks.size() < 3 ) {
         errMsg = "OBXAOSET: Requires params {ip, slot, chn_vlt}.";
@@ -1246,7 +1319,10 @@ void CmdWorker::obxAOSet( const QStringList &toks )
         }
     }
 
-    errMsg = CStim::obx_set_AO( ip, toks[2] );
+    toks.pop_front();
+    toks.pop_front();
+
+    errMsg = CStim::obx_set_AO( ip, toks.join( " " ).trimmed() );
 
     if( !errMsg.isEmpty() )
         errMsg = "OBXAOSET: " + errMsg;
@@ -1309,7 +1385,7 @@ void CmdWorker::obxWaveArm( const QStringList &toks )
 // 1) slot
 // 2) wave string
 //
-void CmdWorker::obxWaveLoad( const QStringList &toks )
+void CmdWorker::obxWaveLoad( QStringList toks )
 {
     if( toks.size() < 3 ) {
         errMsg = "OBXWVLOAD: Requires params {ip, slot, wavename}.";
@@ -1347,7 +1423,10 @@ void CmdWorker::obxWaveLoad( const QStringList &toks )
         }
     }
 
-    errMsg = CStim::obx_wave_download_file( ip, toks[2] );
+    toks.pop_front();
+    toks.pop_front();
+
+    errMsg = CStim::obx_wave_download_file( ip, toks.join( " " ).trimmed() );
 
     if( !errMsg.isEmpty() )
         errMsg = "OBXWVLOAD: " + errMsg;
@@ -1434,7 +1513,7 @@ void CmdWorker::opto_emit( QStringList toks )
 void CmdWorker::par2Start( QStringList toks )
 {
     if( toks.count() < 2 ) {
-        errMsg = "PAR2: Requires at least 2 parameters.";
+        errMsg = "PAR2: Requires params {op, filename}.";
         return;
     }
 
@@ -1515,8 +1594,42 @@ void CmdWorker::pauseGraphs( QStringList toks )
 }
 
 
+// Expected tok params:
+// 0) errlvl
+// 1) devstring
+//
+void CmdWorker::selectDevices( QStringList toks )
+{
+    if( toks.size() < 2 ) {
+        errMsg = "SELECTDEVS: Requires Requires params {devstring, errlvl}.";
+        return;
+    }
+
+    MainApp *app = mainApp();
+
+    if( app->getRun()->isRunning() ) {
+        errMsg = "SELECTDEVS: Cannot select devices while running.";
+        return;
+    }
+
+    ConfigCtl   *C      = app->cfgCtl();
+    int         errlvl  = qBound( 1, toks.front().toInt(), 2 );
+    toks.pop_front();
+
+    QMetaObject::invokeMethod(
+        C, "cmdSrvSelectsDevices",
+        Qt::BlockingQueuedConnection,
+        Q_RETURN_ARG(QString, errMsg),
+        Q_ARG(QString, toks.join( " " ).trimmed()),
+        Q_ARG(int, errlvl) );
+
+    if( !errMsg.isEmpty() )
+        errMsg = "SELECTDEVS: " + errMsg;
+}
+
+
 // Expected tok parameter is Pinpoint data string:
-// [probe-id,shank-id](startpos,endpos,R,G,B,rgnname)(startpos,endpos,R,G,B,rgnname)...()
+// [probe-id,shank-id](startpos,endpos,R,G,B,rgnname)...(startpos,endpos,R,G,B,rgnname)
 //    - probe-id: SpikeGLX logical probe id.
 //    - shank-id: [0..n-shanks].
 //    - startpos: region start in microns from tip.
@@ -2100,6 +2213,26 @@ void CmdWorker::triggerGT( const QStringList &toks )
 }
 
 
+void CmdWorker::verifyParams()
+{
+    ConfigCtl   *C = okCfgValidated( "VERIFYPARAMS" );
+
+    if( !C )
+        return;
+
+    QMetaObject::invokeMethod(
+        C, "cmdSrvSetsParamStr",
+        Qt::BlockingQueuedConnection,
+        Q_RETURN_ARG(QString, errMsg),
+        Q_ARG(QString, QString()),
+        Q_ARG(int, 0),
+        Q_ARG(int, 0) );
+
+    if( !errMsg.isEmpty() )
+        errMsg = "VERIFYPARAMS: " + errMsg;
+}
+
+
 void CmdWorker::verifySha1( QString file )
 {
     MainApp *app = mainApp();
@@ -2187,6 +2320,8 @@ bool CmdWorker::doQuery( const QString &cmd, const QStringList &toks )
         getImecChanGains( resp, toks );
     else if( cmd == "GETLASTGT" )
         getLastGT( resp );
+    else if( cmd == "GETOBXADDRS" )
+        getOneBoxAddrs( resp );
     else if( cmd == "GETPARAMS" )
         getParams( resp );
     else if( cmd == "GETPARAMSIMALL" )
@@ -2195,6 +2330,8 @@ bool CmdWorker::doQuery( const QString &cmd, const QStringList &toks )
         getParamsImProbe( resp, toks );
     else if( cmd == "GETPARAMSOBX" )
         getParamsOneBox( resp, toks );
+    else if( cmd == "GETPROBEADDRS" )
+        getProbeAddrs( resp );
     else if( cmd == "GETPROBELIST" )
         getProbeList( resp );
     else if( cmd == "GETRUNNAME" )
@@ -2204,7 +2341,7 @@ bool CmdWorker::doQuery( const QString &cmd, const QStringList &toks )
     else if( cmd == "GETSTREAMFILESTART" ) {
         int js, ip;
         if( okStreamToks( cmd, js, ip, toks ) )
-            resp = QString("%1\n").arg( RUN->dfGetFileStart( js, ip ) );
+            resp = QString("%1\n").arg( RUN->dfGetFileStart( qAbs(js), ip ) );
     }
     else if( cmd == "GETSTREAMI16TOVOLTS" )
         getStreamI16ToVolts( resp, toks );
@@ -2215,7 +2352,7 @@ bool CmdWorker::doQuery( const QString &cmd, const QStringList &toks )
     else if( cmd == "GETSTREAMSAMPLECOUNT" ) {
         int js, ip;
         if( okStreamToks( cmd, js, ip, toks ) )
-            resp = QString("%1\n").arg( RUN->getSampleCount( js, ip ) );
+            resp = QString("%1\n").arg( RUN->getSampleCount( qAbs(js), ip ) );
     }
     else if( cmd == "GETSTREAMSAMPLERATE" )
         getStreamSampleRate( resp, toks );
@@ -2240,7 +2377,7 @@ bool CmdWorker::doQuery( const QString &cmd, const QStringList &toks )
     else if( cmd == "ISUSRORDER" ) {
         int js, ip;
         if( okStreamToks( cmd, js, ip, toks ) )
-            resp = QString("%1\n").arg( RUN->grfIsUsrOrder( js, ip ) );
+            resp = QString("%1\n").arg( RUN->grfIsUsrOrder( qAbs(js), ip ) );
     }
     else if( cmd == "MAPSAMPLE" )
         mapSample( resp, toks );
@@ -2316,6 +2453,8 @@ bool CmdWorker::doCommand( const QString &cmd, const QStringList &toks )
         par2Start( toks );
     else if( cmd == "PAUSEGRF" )
         pauseGraphs( toks );
+    else if( cmd == "SELECTDEVS" )
+        selectDevices( toks );
     else if( cmd == "SETANATOMYPP" )
         setAnatomyPP( toks );
     else if( cmd == "SETAUDIOENABLE" )
@@ -2352,6 +2491,8 @@ bool CmdWorker::doCommand( const QString &cmd, const QStringList &toks )
         stopRun();
     else if( cmd == "TRIGGERGT" )
         triggerGT( toks );
+    else if( cmd == "VERIFYPARAMS" )
+        verifyParams();
     else if( cmd == "VERIFYSHA1" )
         verifySha1( toks.join( " " ).trimmed().replace( "\\", "/" ) );
     else if( cmd == "BYE"

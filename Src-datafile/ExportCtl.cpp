@@ -138,7 +138,7 @@ void ExportCtl::initDataFile( const DataFile *df )
 {
     dfSrc = df;
 
-    QFileInfo   fi( df->binFileName() );
+    QFileInfo   fi( df->inBinFileName() );
 
     E.filename  = QString("%1/%2.exported.%3.%4")
                     .arg( fi.absoluteDir().canonicalPath() )
@@ -724,10 +724,10 @@ bool ExportCtl::exportAsBinary(
 
         if( !ok || progress.wasCanceled() ) {
 
-            QString f = out->binFileName(),
+            QString f = out->outBinFileName(),
                     m = out->metaFileName();
 
-            out->closeAndFinalize();
+            out->closeAndFinalize( true );
             QFile::remove( f );
             QFile::remove( m );
             ok = false;
@@ -743,7 +743,7 @@ bool ExportCtl::exportAsBinary(
             step = rem;
     }
 
-    out->closeAndFinalize();
+    out->closeAndFinalize( true );
     ok = true;
 
 exit:
@@ -760,7 +760,9 @@ bool ExportCtl::exportAsText(
     QFile   out( E.filename );
 
     if( !out.open( QIODevice::WriteOnly | QIODevice::Text ) ) {
-        Error() << "Could not open export file for write.";
+        Error() <<
+        QString("File error <%1> opening(export text) '%2'.")
+        .arg( out.errorString() ).arg( E.filename );
         return false;
     }
 

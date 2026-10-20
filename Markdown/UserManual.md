@@ -9,17 +9,21 @@
         + [Quadbase Probes](#quadbase-probes)
         + [Help](#help)
     + [SpikeGLX Ecosystem](#spikeglx-ecosystem)
-    + [Installation and Setup](#installation-and-setup)
+    + [Installing SpikeGLX](#installing-spikeglx)
+        + [_Configs Folder](#_configs-folder)
         + [Calibration Data](#calibration-data)
         + [Remote Command Servers](#remote-command-servers)
         + [Data Directory](#data-directory)
         + [Multidrive Run Splitting](#multidrive-run-splitting)
-        + [Display Settings](#display-settings)
+    + [Optimal Computer Settings](#optimal-computer-settings)
+        + [Run Fewer Apps](#run-fewer-apps)
+        + [If Windows 10](#if-windows-10)
         + [Screen Saver and Power Settings](#screen-saver-and-power-settings)
-        + [Power Mode Slider](#power-mode-slider)
-        + [Power Notes](#power-notes)
+        + [Power Mode Controls](#power-mode-controls)
+        + [Graphics Settings](#graphics-settings)
         + [Graphics Problems](#graphics-problems)
-        + [Overnight POP Errors](#overnight-pop-errors)
+        + [Vigilant Mode](#vigilant-mode)
+        + [Network Adapter Settings](#network-adapter-settings)
     + [Data Stream](#data-stream)
     + [Supported Streams](#supported-streams)
         + [Stream Length](#stream-length)
@@ -134,12 +138,12 @@ And more.
 
 Also on our [download page](https://billkarsh.github.io/SpikeGLX/), you'll
 find many videos and help documents on installing, getting started, running
-and troubleshooting. There's also a link to the Neuropixels Slack channel
-which hosts a community of over 2200 users.
+and troubleshooting. There's also a link to the Neuropixels Discord server
+which hosts a community of ~3000 users.
 
 --------
 
-### Installation and Setup
+### Installing SpikeGLX
 
 To install SpikeGLX on a new system, just copy a virgin SpikeGLX folder
 to your C-drive and double click SpikeGLX.exe to begin.
@@ -170,6 +174,7 @@ SpikeGLX/
     libstdc++-6.dll
     libwinpthread-1.dll
     msvcp(version).dll
+    msvcp(version)-atomic-wait.dll
     NeuropixAPI_version_info.dll
     opengl32sw.dll
     qt.conf
@@ -297,97 +302,144 @@ The result is as follows:
 >The mod operation is just the remainder when dividing j by N. For example,
 7 mod 3 = 1.
 
-#### Display Settings
+### Optimal Computer Settings
 
-Make sure SpikeGLX is taking advantage of your add-on graphics card instead
-of the built-in graphics. Doing this will boost acquisition performance and
-improve the aesthetics:
+Real-time data acquisition (DAQ) is a demanding process. SpikeGLX monitors its 
+performance and when it's not working well, there are two principal symptoms.
+(1) You'll get POP errors, which means an internal data buffer is overflowing
+because the computer isn't keeping up with the data acquisition rate. Use the
+[`Metrics Window`](#run-metrics-window) (Ctrl+M) and the Help file there to
+learn more about that. (2) SpikeGLX will command the run to stop if performance
+lag is too severe.
 
-1. Type "Graphics settings" into the search box of the Windows Taskbar.
-2. Select `Desktop app` and below that click `Browse`.
-3. Navigate to and select SpikeGLX.exe.
-4. SpikeGLX now appears below the `Browse` button; click on it.
-5. Click `Options`; select the `High performance` option and `Save`.
-6. Restart SpikeGLX.
+The following sections recommend computer usage/settings that either (A) Minimize
+non-essential activity (B) Allow the computer to operate at higher power levels,
+or, (C) Keep the system components from falling asleep on the job. You don't
+necessarily need to do everything listed here; it depends upon how well your
+system is keeping up with your experiment demands. The most impactful things
+are listed first, so try them in this order.
 
-Depending upon your monitor size and resolution, you might find that the
-text in menus, buttons and lists is either fuzzy or too small to read. If
-that's the case, try altering the following Windows setting:
+#### Run Fewer Apps
 
-1. Right-click on your Windows desktop and select 'Display settings.'
-2. Click 'Advanced scaling settings.'
-3. Find the button called 'Let Windows try to fix apps so they're not blurry.'
-4. Turn this feature **OFF**. -- Yes, disable it.
-5. Quit and restart SpikeGLX.
+Don't make SpikeGLX compete with other processes for CPU and system resources.
+Run what you must for your experiment, but no more than that.
+
+Your computer may contain a dozen background tasks that run at inopportune
+times. For example, Windows Update, or NI Updater. After a disruptive event
+use the System Event Viewer: Right-click `Start` button, select `Event Viewer.`
+Look at the logged time that the run stopped and search the `Windows Logs,`
+particularly the `Application` and `System` logs for events immediately prior
+to the disturbance. See if you can disable the offending task.
+
+Note that when the computer boots up it can take several minutes to fully
+configure the OS and start all of its supporting software components. It's
+a good idea to wait 5 minutes after a reboot before starting a DAQ run.
+
+#### If Windows 10
+
+The Windows 10 Task Scheduler runs "Microsoft Compatibility Appraiser" every
+day at around 3am or 4am in the morning. This task checks whether you should
+be notified to update your system from Windows 10 to 11. The scan drives CPU
+usage to 100% for several seconds and can disrupt a DAQ run, causing POP errors.
+If this is happening to you, Double-click the `Disable_MS_Compat_Appraiser.bat`
+script in your SpikeGLX download.
 
 #### Screen Saver and Power Settings
 
-Use the following computer settings to guard against interruption during
-prolonged data acquisition runs (running on batteries is discouraged):
+1. Find the `Screen Saver` control panel: Type "screen saver" into the
+`Search Box` on the `Taskbar`.
 
-Screen saver settings group:
+* Turn the Screen Saver `OFF`, or set it to `None`.
 
-> **NEW**: As of version 20250525 The SpikeGLX download folder contains
-a script named `DAQ_power_settings.bat.` Double-click on it to run it.
-It makes the changes listed below, even in versions of the OS that hide
-the settings.
+2. Locate your Power Plan settings: There may be a power settings link
+in the Screen Saver control panel, or type "power settings" into the
+`Search Box`.
 
-* Screen saver: (None).
+For data acquisition:
 
-> Note 1: The screen saver settings are a control panel and you can get there
-by typing 'screen saver' into a control panel search box. Screen saver is
-a program that draws entertaining animation on your otherwise black screen.
-The running of this class of programs disrupts acquisition. Turn that off.
+* Run plugged in with AC power.
+* Select the highest performance plan listed.
 
-> Note 2: In the power settings you can set the time until the screen turns
-off. This is a safe option. It shouldn't affect anything except that you
-may have to log in again after the screen blanks.
+3. Edit the high performance plan for even better performance, in either
+of two ways:
 
-Power plan settings:
-
-> Keep drilling down until you find the following advanced power plan
-options. If you don't see some of the following settings they are hidden
-on your machine. In any case, you can use the double-clickable
-`DAQ_power_settings.bat` script in your SpikeGLX download to set them
-automatically.
-
-Set the following values:
-
-* Put the computer to sleep: Never.
-* Hard disk/Turn off hard disk after: Never.
-* Sleep/Sleep after: Never.
-* Sleep/Allow wake timers: Disable.
-* USB settings/USB selective suspend setting: Disable.
-* Intel(R) Graphics Settings/Intel(R) Graphics Power Plan: Maximum Performance.
-* PCI Express/Link State Power Management: Off.
-* Processor power management/Minimum processor state: 5%.
-* Processor power management/System cooling policy: Active.
-* Processor power management/Maximum processor state: 100%.
+    a. As of version 20250525 The SpikeGLX download folder contains
+    a script named `DAQ_power_settings.bat.` Double-click to run it.
+    It makes the needed changes listed below, even in versions of the
+    OS that hide advanced settings.
+    
+    b. Set advanced settings manually: Look for `Advanced Settings` or 
+    `change plan settings` or similar:
+        
+        * Put the computer to sleep: Never.
+        * Hard disk/Turn off hard disk after: Never.
+        * Sleep/Sleep after: Never.
+        * Sleep/Allow wake timers: Disable.
+        * USB settings/USB selective suspend setting: Disable.
+        * Intel(R) Graphics Settings/Intel(R) Graphics Power Plan: Maximum Performance.
+        * PCI Express/Link State Power Management: Off.
+        * Processor power management/Minimum processor state: 5%.
+        * Processor power management/System cooling policy: Active.
+        * Processor power management/Maximum processor state: 100%.
 
 > Tip: For some settings, 'Never' might not appear as a choice. Try typing
 either 'never' or '0' directly into the box.
 
-#### Power Mode Slider
+#### Power Mode Controls
 
-First, a reminder to acquire data plugged into AC power. In some versions
-of Windows 10, for some laptops, there is a user control that impacts the
-performance of your machine. Look in the System Tray area of the Windows
-Task Bar for the battery icon. Open that window. If you see a slider called
-`Power mode`, then (while on AC power) slide it all the way to the right
-before doing acquisition runs.
+First, a reminder to acquire data plugged into AC power. Many computers
+have a utility to control performance. Perhaps a `Power Mode` slider in
+the System Tray, or a custom control panel to switch performance modes.
+Familiarize yourself with the controls provided by the computer's vendor
+and be sure to set the highest performance option for DAQ runs.
 
-#### Power Notes
+On many computers `Airplane Mode` not only manages network connectivity,
+but also throttles power settings. So disable Airplane Mode for DAQ runs.
 
-Be aware that the Lenovo `Vantage` applications include a setting for
-`Airplane Power Mode` which, if enabled, cause the machine to run at
-half speed, even when plugged in. This is not what you want for data
-acquisition. Other laptops may have similar energy saving modes that
-you should probably disable when you need maximum performance.
+#### Graphics Settings
 
-Do not do acquisition runs immediatly after a reboot! Whenever you reboot
-the computer, allow at least 2 minutes (5 is better) for the OS to complete
-the launching and initialization of services and apps. The computer can be
-very busy during startup, which can destabilize the run.
++ iGPU = Built-in "integrated" graphics processor
++ dGPU = Separate "discrete" graphics card
+
+> *Note that many desktop CPUs don't have an iGPU, so if you only have a dGPU there is no
+need to set the graphics device at all: it will always use the dGPU by default.* 
+
+Tell Windows to use the appropriate graphics device for SpikeGLX:
+
+1. Type "Graphics settings" into the search box of the Windows Taskbar.
+2. Select `Add desktop app.`
+3. Navigate to and select SpikeGLX.exe.
+4. SpikeGLX now appears in the list; click on it.
+5. Select either`Power Saving (intel graphics)` or `High Performance (your card)`.
+6. Restart SpikeGLX.
+
+Read [this](https://billkarsh.github.io/SpikeGLX/More_help/DAQ_and_CPU_Latency.html#optimal-graphics-for-daq)
+for a detailed discussion of which graphics device is the best choice.
+
+Here's the summary...
+
+A separate high performance card (dGPU, e.g. GeForce) is superior in rendering performance
+to a CPU's built-in Intel graphics (iGPU), but it has a huge disadvantage. If the display
+is actually plugged into the Intel graphics device, the card has to push all those pixels over
+to the iGPU to display anything and that is a massive latency hit that competes with DAQ.
+Therefore, if the iGPU is already "good enough" then Intel is the better choice for SpikeGLX.
+
+OK, what is good enough? Intel graphics performance can be captured by "execution units."
+We want at least 64 execution units. Intel also specs graphics in terms of Xe cores, each
+of which is 16 execution units, so we want at least 4 Xe cores. These engines are generally
+good enough:
+
+- Intel Arc (Core-Ultra)
+- Intel Graphics 4-core
+- Intel Iris Xe (11th-gen through 13th-gen Core-i)
+
+These are generally not good enough:
+
+- Intel UHD Graphics (early laptops and most desktops)
+
+The best way to get the specs for your CPU's built-in graphics is to do a Web search for
+your full processor model name, like "Intel Ultra 9 275HX" and then click the link for
+the Intel spec sheet.
 
 #### Graphics Problems
 
@@ -395,15 +447,29 @@ If your Graph windows or Shank viewers appear black, or if they flash
 or flicker, there are solutions on the
 [SpikeGLX FAQ](SpikeGLX_FAQ.html#graphics-problems) page.
 
-#### Overnight POP Errors
+#### Vigilant Mode
 
-Windows Task Scheduler runs "Microsoft Compatibility Appraiser" every day
-at around 3am or 4am in the morning. This task checks whether you should
-be notified to update your system from Windows 10 to 11. The scan drives
-CPU usage to 100% for several seconds and can disrupt a data acquisition
-run. The evidence for that is POP errors (visible in SpikeGLX Metrics
-Window). If this is happening to you, run the double-clickable
-`Disable_MS_Compat_Appraiser.bat` script in your SpikeGLX download.
+Check this box on the [IM Setup tab](IMTab_Help.html#vigilant-mode) to keep the computer
+more alert during DAQ runs.
+
+#### Network Adapter Settings
+
+The settings listed here will minimize the impact of network traffic on
+data acquisition tasks by keeping the network components active, thus
+reducing latency.
+
+1. Open the Device Manager: Right-click Windows `Start Button` and select
+Device Manager.
+2. Click open `Network adapters` and find your Ethernet device.
+3. Double-click it to get the `Properties` dialog.
+4. On `Power Management` tab, uncheck `Allow the computer to turn off this device to save power`.
+5. On `Advanced` tab, make these choices (the ones you have):
+
+- Green Ethernet: Disable.
+- Energy Efficient Ethernet: Disable.
+- Interrupt Moderation: Disable.
+- System Idle Power Saver: Disable
+- Ultra Low Power Mode: Disable
 
 --------
 
@@ -485,7 +551,7 @@ giving you 256 input channels. Whisper requires S-series devices (61xx).
 To allow fetching of peri-event context data the streams are sized to hold
 the smaller of {8 seconds of data, 40% of your available RAM}. We always
 generate a warning message with the length, like this:
-*"Stream length limited to 8 seconds."* Making it a warning gives it a
+*"History length limited to 8 seconds."* Making it a warning gives it a
 highlight color in the logs so you'll take notice of it.
 
 --------
@@ -559,7 +625,7 @@ Each OneBox stream acquires up to **three distinct types** of channels:
 
 ```
 1. XA = 16-bit analog channels
-2. XD = 16-bit packed digital lines
+2. XD = 16-bit digital words (packed lines)
 3. SY = 16-bit status/sync word (sync is bit #6)
 ```
 
@@ -605,7 +671,7 @@ either one or two NI devices (named say, 'dev1 and 'dev2').
 4. (likewise from dev2)
 5. XA = dev1 non-muxed aux analog signed 16-bit channels
 6. (likewise from dev2)
-7. XD = dev1 non-muxed aux digital unsigned 16-bit words
+7. XD = dev1 non-muxed aux digital unsigned 16-bit words (packed lines)
 8. (likewise from dev2)
 ```
 
@@ -634,7 +700,9 @@ either one or two NI devices (named say, 'dev1 and 'dev2').
 >   the highest, then 16 bits, hence 2 bytes are used to store the data for
 >   that device. Dev1 may need {0,1,2,3 or 4} bytes to hold its XD lines.
 >   Dev2 is evaluated the same way, but independently. In the stream, all
->   the bytes for dev1 are together, followed by all those for dev2.
+>   the bytes for dev1 are together, followed by all those for dev2. These
+>   bytes are set into 16-bit words. Note that the metadata item
+>   `nSavedChans` tallies: analog 16-bit channels + digital 16-bit words.
 >
 > 5. Trigger line numbering depends on bytes. Say XD1="0:4,22" and XD2="9."
 >   Suppose you want to use line #9 on dev2 as a TTL trigger input. You
@@ -941,16 +1009,15 @@ if we can accurately measure the stream timing parameters. SpikeGLX has
 several tools for that purpose:
 
 * SpikeGLX: Clock rate calibration.
-* SpikeGLX: Generate/acquire 1 Hz pulser signal.
+* SpikeGLX: Generate/acquire sync pulser signal.
 * CatGT (offline tool): Extract event and pulser edge times.
 * TPrime (offline tool): Align/map data using pulser edges.
 
 #### Procedure to Calibrate Sample Rates
 
 1) A pulse generator is configured to produce a square wave with period of
-1 s and 50% duty cycle. You can provide your own source, or SpikeGLX can
-program the NI-DAQ device to make this signal, or the imec devices can be
-selected as the source.
+{1,2,or,3} s and 50% duty cycle. You can provide your own source, or SpikeGLX
+can program one of the acquisition devices to generate the waveform.
 
 2) You connect the output of the generator to one input channel of each
 stream and name these channels in the `Sync tab` in the Configuration
@@ -1006,8 +1073,8 @@ Two things happen under these conditions:
 estimated stream start times so they agree to within a millisecond.
 
 2) During the run, the time coordinate of any event can be referenced
-to the nearest pulser edge, which is no more than one second away, and
-that allows times to be mapped with sub-millisecond accuracy.
+to the nearest pulser edge, which is no more than one sync period away,
+and that allows times to be mapped with sub-millisecond accuracy.
 
 #### Updating the Calibration
 
@@ -1168,6 +1235,11 @@ Capture recent log entries to a file.
 
 * *Bring All to Front*:
 Bring SpikeGLX and its windows to the foreground.
+
+* *Raise Console*:
+Bring the Console (Log) window to the foreground. Use this to quickly
+access error messages and other features and windows, even if the Console
+is current hidden under other large windows.
 
 * *Hide/Show Console*:
 Toggle visibility of the main Console window. Note that you can reshow

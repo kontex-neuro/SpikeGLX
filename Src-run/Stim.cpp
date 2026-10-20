@@ -5,8 +5,12 @@
 #include "ConfigCtl.h"
 #include "DAQ.h"
 #include "Subset.h"
+
+#ifdef HAVE_IMEC
 #include "IMEC/NeuropixAPI.h"
 using namespace Neuropixels;
+#endif
+
 #ifdef HAVE_NIDAQmx
 #include "NI/NIDAQmx.h"
 #else
@@ -82,11 +86,13 @@ static void ni_destroyTask( TaskHandle &taskHandle )
     }
 }
 
+#if 0
 static QString ni_outChan2dev( const QString &outChan )
 {
     QStringList sl = outChan.split('/');
     return sl[0].trimmed();
 }
+#endif
 
 static TaskHandle ni_outChan2task( const QString &outChan )
 {
@@ -242,8 +248,8 @@ QString WaveMeta::readTextFile( QString &text, const QString &wave ) const
 
     if( !f.open( QIODevice::ReadOnly | QIODevice::Text ) ) {
         return
-        QString("Waveplayer can't open(read) wave text file '%1'.")
-        .arg( path );
+        QString("Waveplayer file error <%1> open(read text) '%2'.")
+        .arg( f.errorString() ).arg( path );
     }
 
 // Read
@@ -269,8 +275,8 @@ QString WaveMeta::writeTextFile( const QString &wave, const QString &text ) cons
 
     if( !f.open( QIODevice::WriteOnly | QIODevice::Text ) ) {
         return
-        QString("Waveplayer can't open(write) wave text file '%1'.")
-        .arg( path );
+        QString("Waveplayer file error <%1> open(write text) '%2'.")
+        .arg( f.errorString() ).arg( path );
     }
 
 // Write
@@ -631,8 +637,8 @@ QString WaveMeta::i16File2buf( vec_i16 &buf, const QString &wave ) const
 
     if( !f.open( QIODevice::ReadOnly ) ) {
         return
-        QString("Waveplayer can't open wave i16 bin file '%1'.")
-        .arg( path );
+        QString("Waveplayer file error <%1> open(read i16) '%2'.")
+        .arg( f.errorString() ).arg( path );
     }
 
 // Read binary
@@ -666,8 +672,8 @@ QString WaveMeta::f32File2buf( vec_i16 &buf, const QString &wave ) const
 
     if( !f.open( QIODevice::ReadOnly ) ) {
         return
-        QString("Waveplayer can't open wave f32 bin file '%1'.")
-        .arg( path );
+        QString("Waveplayer file error <%1> open(read f32) '%2'.")
+        .arg( f.errorString() ).arg( path );
     }
 
 // Read binary
@@ -713,7 +719,7 @@ OBX::OBX( int istr )
     :   C(mainApp()->cfgCtl()), p(C->acceptedParams), istr(istr)
 {
     isel  = p.im.obx_istr2isel( istr );
-    slot  = C->prbTab.get_iOneBox( isel ).slot;
+    slot  = C->prbTab.get_iOneBox( isel ).adr.slot;
 }
 
 /* ---------------------------------------------------------------- */
@@ -724,6 +730,7 @@ OBX::OBX( int istr )
 /* Debug ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
+#if 0
 static void generate_sqrtest()
 {
 #define NDATA   10000
@@ -747,9 +754,10 @@ static void generate_sqrtest()
 
     QString path = QString("%1/_Waves/sqrtest.bin").arg( appPath() );
     QFile   f( path );
-    f.open( QIODevice::WriteOnly );
+    (void)f.open( QIODevice::WriteOnly );
     f.write( (char*)&buf[0], NDATA*sizeof(float) );
 }
+#endif
 
 
 void CStim::stimteststart()
@@ -831,6 +839,11 @@ QString CStim::obx_wave_download_buf(
         QString("waveplayer_writeBuffer(slot %1)%2")
         .arg( X.slot ).arg( obx_errorString( err ) );
     }
+#else
+    Q_UNUSED( freq )
+    Q_UNUSED( istr )
+    Q_UNUSED( len )
+    Q_UNUSED( src )
 #endif
 
     return QString();
@@ -858,7 +871,7 @@ QString CStim::obx_wave_arm( int istr, int trig, bool loop )
 
     Subset::rngStr2Vec( vCH, X.AOStr() );
 
-    if( !vCH.contains( 0 ) ) {
+    if( !vCH.contains( uint(0) ) ) {
         return
         QString("Waveplayer channel 0 not enabled on Obx %1 slot %2.")
         .arg( istr ).arg( X.slot );
@@ -869,7 +882,7 @@ QString CStim::obx_wave_arm( int istr, int trig, bool loop )
     if( trig >= 0 ) {
 
         Subset::rngStr2Vec( vCH, X.AIStr() );
-        if( !vCH.contains( trig ) ) {
+        if( !vCH.contains( (uint)trig ) ) {
             return
             QString("Trigger channel %1 not enabled on Obx %2 slot %3.")
             .arg( trig ).arg( istr ).arg( X.slot );
@@ -939,6 +952,10 @@ QString CStim::obx_wave_arm( int istr, int trig, bool loop )
         QString("waveplayer_arm(slot %1, %2)%3")
         .arg( X.slot ).arg( !loop ).arg( obx_errorString( err ) );
     }
+#else
+    Q_UNUSED( istr )
+    Q_UNUSED( trig )
+    Q_UNUSED( loop )
 #endif
 
     return QString();
@@ -967,6 +984,9 @@ QString CStim::obx_wave_start_stop( int istr, bool start )
             .arg( X.slot ).arg( obx_errorString( err ) );
         }
     }
+#else
+    Q_UNUSED( istr )
+    Q_UNUSED( start )
 #endif
 
     return QString();
@@ -1028,7 +1048,7 @@ QString CStim::obx_set_AO( int istr, const QString &chn_vlt )
             .arg( val[1] ).arg( istr ).arg( X.slot );
         }
 
-        if( !okc || !vAO.contains( c ) ) {
+        if( !okc || !vAO.contains( (uint)c ) ) {
             return
             QString("Channel '%1' not enabled on Obx %2 slot %3.")
             .arg( val[0] ).arg( istr ).arg( X.slot );
@@ -1146,6 +1166,11 @@ QString CStim::ni_wave_download_buf(
     }
 
     ni_setTask( outChan, T );
+#else
+    Q_UNUSED( outChan )
+    Q_UNUSED( W )
+    Q_UNUSED( src )
+    Q_UNUSED( loop )
 #endif
 
     return QString();
@@ -1186,6 +1211,9 @@ QString CStim::ni_wave_arm(
             return ni_getError();
         }
     }
+#else
+    Q_UNUSED( outChan )
+    Q_UNUSED( trigTerm )
 #endif
 
     return QString();
@@ -1210,6 +1238,9 @@ QString CStim::ni_wave_start_stop(
         if( DAQmxErrChkNoJump( DAQmxStopTask( T ) ) )
             return ni_getError();
     }
+#else
+    Q_UNUSED( outChan )
+    Q_UNUSED( start )
 #endif
 
     return QString();

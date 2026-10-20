@@ -9,7 +9,7 @@
 #include "SVToolsM.h"
 #include "SVShankCtl.h"
 #include "ShankMap.h"
-#include "Biquad.h"
+#include "Biquad.h"   // IWYU pragma: keep
 #include "ColorTTLCtl.h"
 
 #include <QStatusBar>
@@ -145,7 +145,7 @@ SVGrafsM::SVGrafsM(
     :   gw(gw), shankCtl(0), p(p), hipass(0), lopass(0),
         timStatBar(250, this), js(js), ip(ip), jpanel(jpanel),
         lastMouseOverChan(-1), selected(-1), maximized(-1),
-        externUpdateTimes(true), inConstructor(true)
+        externUpdateTimes(true), inConstructor(true), is_gw(true)
 {
 }
 
@@ -224,12 +224,18 @@ SVGrafsM::~SVGrafsM()
 {
 // Wait here until not drawing
 
-    drawMtx.lock();
-    drawMtx.unlock();
+    if( drawMtx.tryLock( 1000 ) )
+        drawMtx.unlock();
 
 // OK to destroy
 
-    QMutexLocker    ml( &fltMtx );
+#ifdef Q_OS_LINUX
+    if( shankCtl )
+        delete shankCtl;
+#endif
+
+    if( fltMtx.tryLock( 1000 ) )
+        fltMtx.unlock();
 
     if( hipass )
         delete hipass;
@@ -383,7 +389,7 @@ void SVGrafsM::showColorDialog()
 
     if( c.isValid() ) {
 
-        int iclr = theX->yColor.size();
+        int iclr = (int)theX->yColor.size();
 
         drawMtx.lock();
         theX->dataMtx.lock();
@@ -409,7 +415,7 @@ void SVGrafsM::applyAll()
 
     const MGraphY   &Y = ic2Y[selected];
 
-    for( int ic = 0, nC = ic2Y.size(); ic < nC; ++ic ) {
+    for( int ic = 0, nC = (int)ic2Y.size(); ic < nC; ++ic ) {
 
         if( ic2Y[ic].usrType == Y.usrType )
             ic2Y[ic].yscl = Y.yscl;
@@ -472,6 +478,46 @@ void SVGrafsM::colorTTL()
     gw->getTTLColorCtl()->showDialog();
 }
 
+void SVGrafsM::myMouseOverGraph( double x, double y, int iy )
+{
+    Q_UNUSED( x )
+
+    if( iy < 0 || iy >= int(theX->Y.size()) ) {
+        timStatBar.latestString( "" );
+        return;
+    }
+
+    int ic  = lastMouseOverChan = theX->Y[iy]->usrChan;
+
+    if( ic < 0 || ic >= chanCount() ) {
+        timStatBar.latestString( "" );
+        return;
+    }
+
+    double      vmax, mean, rms, stdev;
+    QString     msg;
+    const char  *unit;
+
+    if( ic < analogChanCount() ) {
+
+        // analog readout
+
+        computeGraphMouseOverVars( ic, y, vmax, mean, stdev, rms, unit );
+
+        msg = QString(
+            "%1  Y= %2 / %3 %4 -- {mean, rms, stdv} %4: {%5, %6, %7}")
+            .arg( myChanName( ic ) )
+            .arg( y, 0, 'f', 3 )
+            .arg( vmax, 0, 'f', 3 )
+            .arg( unit )
+            .arg( mean, 0, 'f', 3 )
+            .arg( rms, 0, 'f', 3 )
+            .arg( stdev, 0, 'f', 3 );
+    }
+
+    timStatBar.latestString( msg );
+}
+
 /* ---------------------------------------------------------------- */
 /* Private slots -------------------------------------------------- */
 /* ---------------------------------------------------------------- */
@@ -485,7 +531,8 @@ void SVGrafsM::dblClickGraph( double x, double y, int iy )
 
 void SVGrafsM::statBarDraw( QString s )
 {
-    gw->statusBar()->showMessage( s );
+    if( is_gw )
+        gw->statusBar()->showMessage( s );
 }
 
 /* ---------------------------------------------------------------- */
@@ -616,7 +663,7 @@ void SVGrafsM::initGraphs()
         nAP = R->nAP();
     }
 
-    for( int ic = 0, nC = ic2Y.size(); ic < nC; ++ic ) {
+    for( int ic = 0, nC = (int)ic2Y.size(); ic < nC; ++ic ) {
 
         MGraphY &Y = ic2Y[ic];
         int     idum;
@@ -667,7 +714,7 @@ void SVGrafsM::pageChange( int first, bool internUpdateTimes )
 
         theX->fixedNGrf = 0;
 
-        for( int ig = first, nG = ic2Y.size(); ig < nG; ++ig ) {
+        for( int ig = first, nG = (int)ic2Y.size(); ig < nG; ++ig ) {
 
             theX->Y.push_back( &ic2Y[ig2ic[ig]] );
 
@@ -732,7 +779,7 @@ void SVGrafsM::setGraphTimeSecs()
 //
 void SVGrafsM::update_ic2iy( int first )
 {
-    int nG  = ic2Y.size(),
+    int nG  = (int)ic2Y.size(),
         nY  = 0;
 
     ic2iy.fill( -1 );

@@ -237,7 +237,7 @@ bool ColorTTLCtl::TTLClrEach::validNi(
 
         int xdbits1 = 8 * p.ni.xdBytes1;
 
-        if( bit < xdbits1 && !vc1.contains( bit ) ) {
+        if( bit < xdbits1 && !vc1.contains( (uint)bit ) ) {
 
             err =
             QString(
@@ -248,7 +248,7 @@ bool ColorTTLCtl::TTLClrEach::validNi(
             return false;
         }
 
-        if( bit >= xdbits1 && !vc2.contains( bit - xdbits1 ) ) {
+        if( bit >= xdbits1 && !vc2.contains( (uint)(bit - xdbits1) ) ) {
 
             err =
             QString(
@@ -658,7 +658,7 @@ int ColorTTLCtl::eventsScanningThisStream(
             clr.push_back( i );
     }
 
-    return clr.size();
+    return (int)clr.size();
 }
 
 
@@ -963,7 +963,7 @@ void ColorTTLCtl::processEvents(
             dst = &A;
     }
 
-    for( int i = 0, ni = vClr.size(); i < ni; ++i ) {
+    for( int i = 0, ni = (int)vClr.size(); i < ni; ++i ) {
 
         int     clr     = vClr[i],
                 nextCt  = 0,

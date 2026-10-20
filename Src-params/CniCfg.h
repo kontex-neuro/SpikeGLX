@@ -53,7 +53,7 @@ public:
         double  calRate;
         QString devType;
         int     div;
-        NIRate() : div(0)   {}
+        NIRate() : calRate( 0 ), div(0) {}
     };
 
     // ------
@@ -98,8 +98,12 @@ public:
     TermConfig      termCfg;
     bool            enabled,
                     isDualDevMode,
+                    ll_NI,
+                    ll_NI_hist,
                     startEnable;
     SnsChansNidq    sns;
+
+    CniCfg() : ll_NI_hist(false)    {}
 
     // -------------
     // Param methods

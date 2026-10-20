@@ -78,7 +78,7 @@ SVGrafsM_Im::SVGrafsM_Im(
     ConnectUI( cTTLAction, SIGNAL(triggered()), this, SLOT(colorTTL()) );
 
     car.setAuto( p.im.prbj[ip].roTbl );
-    car.setChans( chanCount(), neurChanCount() );
+    car.setChans( p.stream_nChans( jsIM, ip ), p.im.prbj[ip].imCumTypCnt[CimCfg::imSumNeural] );
     car.setSU( &p.im.prbj[ip].sns.shankMap );
 }
 
@@ -284,9 +284,9 @@ void SVGrafsM_Im::putSamps( vec_i16 &data, quint64 headCt )
                 goto putData;
             }
 
-            // ---------------
-            // AP downsampling
-            // ---------------
+            // ------
+            // BinMax
+            // ------
 
             // Within each bin, report both max and min
             // values. This ensures spikes aren't missed.
@@ -318,7 +318,7 @@ void SVGrafsM_Im::putSamps( vec_i16 &data, quint64 headCt )
 
                         // By NOT statting every point in the bin:
                         // (1) Stats agree for all binMax settings.
-                        // (2) BinMax ~30% fatster.
+                        // (2) BinMax ~30% faster.
                         //
                         // stat.add( val );
 
@@ -430,36 +430,55 @@ void SVGrafsM_Im::updateRHSFlags()
     QMutexLocker    ml( &drawMtx );
     QMutexLocker    ml2( &theX->dataMtx );
 
-// First consider only save flags for all channels
+// Init and do save flags
 
-    const QBitArray &saveBits = p.im.prbj[ip].sns.saveBits;
+    const CimCfg::PrbEach   &E = p.im.prbj[ip];
+    const QBitArray         *B;
+    QBitArray               bits;
 
-    for( int ic = 0, nC = ic2Y.size(); ic < nC; ++ic ) {
+    if( E.imCumTypCnt[CimCfg::imSumNeural] == E.imCumTypCnt[CimCfg::imSumAP] ) {
+        bits    = E.saveBits( p.sns.exclBadShks );
+        B       = &bits;
+    }
+    else
+        B = &E.sns.saveBits;
 
-        MGraphY &Y = ic2Y[ic];
+    for( int ic = 0, nC = (int)ic2Y.size(); ic < nC; ++ic )
+        ic2Y[ic].rhsLabel = (B->testBit( ic ) ? rhsSave : 0);
 
-        if( saveBits.testBit( ic ) )
-            Y.rhsLabel = "S";
-        else
-            Y.rhsLabel.clear();
+// Audio
+
+    std::vector<int>    vChan;
+
+    if( mainApp()->getAOCtl()->uniqueChans( vChan, p.jsip2stream( jsIM, ip ) ) ) {
+
+        for( int ic : vChan )
+            ic2Y[ic].rhsLabel |= rhsAudio;
     }
 
-// Next rewrite the few audio channels
+// Opto
 
-    std::vector<int>    vAI;
-
-    if( mainApp()->getAOCtl()->uniqueAIs( vAI, p.jsip2stream( jsIM, ip ) ) ) {
-
-        for( int ic : vAI ) {
-
-            MGraphY &Y = ic2Y[ic];
-
-            if( saveBits.testBit( ic ) )
-                Y.rhsLabel = "A S";
+    if( E.roTbl->optoGetNeib( vChan, 0 ) >= 0 ) {
+        for( int ic : vChan ) {
+            if( ic >= 100000 )
+                ic2Y[ic - 100000].rhsLabel |= rhsBlue | rhsLocase;
             else
-                Y.rhsLabel = "A  ";
+                ic2Y[ic].rhsLabel |= rhsBlue;
         }
     }
+
+    if( E.roTbl->optoGetNeib( vChan, 1 ) >= 0 ) {
+        for( int ic : vChan ) {
+            if( ic >= 100000 )
+                ic2Y[ic - 100000].rhsLabel |= rhsRed | rhsLocase;
+            else
+                ic2Y[ic].rhsLabel |= rhsRed;
+        }
+    }
+
+    shankCtl->setEmitters(
+        E.roTbl->optoGetCur( 0 ),
+        E.roTbl->optoGetCur( 1 ) );
 }
 
 
@@ -580,75 +599,6 @@ void SVGrafsM_Im::sAveSelChanged( int sel )
 /* ---------------------------------------------------------------- */
 /* Private slots -------------------------------------------------- */
 /* ---------------------------------------------------------------- */
-
-void SVGrafsM_Im::myMouseOverGraph( double x, double y, int iy )
-{
-    if( iy < 0 || iy >= int(theX->Y.size()) ) {
-        timStatBar.latestString( "" );
-        return;
-    }
-
-    int     ic          = lastMouseOverChan = theX->Y[iy]->usrChan;
-    bool    isNowOver   = true;
-
-    if( ic < 0 || ic >= chanCount() ) {
-        timStatBar.latestString( "" );
-        return;
-    }
-
-    QWidget *w = QApplication::widgetAt( QCursor::pos() );
-
-    if( !w || !dynamic_cast<MGraph*>(w) )
-        isNowOver = false;
-
-    double      mean, rms, stdev;
-    QString     msg;
-    const char  *unit,
-                *swhere = (isNowOver ? "Mouse over" : "Last mouse-over");
-    int         h,
-                m;
-
-    h = int(x / 3600);
-    x = x - h * 3600;
-    m = x / 60;
-    x = x - m * 60;
-
-    if( ic < neurChanCount() ) {
-
-        // neural readout
-
-        computeGraphMouseOverVars( ic, y, mean, stdev, rms, unit );
-
-        msg = QString(
-            "%1 %2 @ pos (%3h%4m%5s, %6 %7)"
-            " -- {mean, rms, stdv} %7: {%8, %9, %10}")
-            .arg( swhere )
-            .arg( myChanName( ic ) )
-            .arg( h, 2, 10, QChar('0') )
-            .arg( m, 2, 10, QChar('0') )
-            .arg( x, 0, 'f', 3 )
-            .arg( y, 0, 'f', 4 )
-            .arg( unit )
-            .arg( mean, 0, 'f', 4 )
-            .arg( rms, 0, 'f', 4 )
-            .arg( stdev, 0, 'f', 4 );
-    }
-    else {
-
-        // sync readout
-
-        msg = QString(
-            "%1 %2 @ pos %3h%4m%5s")
-            .arg( swhere )
-            .arg( myChanName( ic ) )
-            .arg( h, 2, 10, QChar('0') )
-            .arg( m, 2, 10, QChar('0') )
-            .arg( x, 0, 'f', 3 );
-    }
-
-    timStatBar.latestString( msg );
-}
-
 
 void SVGrafsM_Im::myClickGraph( double x, double y, int iy )
 {
@@ -799,10 +749,11 @@ void SVGrafsM_Im::editSaved( QString sInit )
 
     SaveChansCtl    SV( this, p.im.prbj[ip], ip );
     QString         saveStr = sInit;
-    bool            lfPair  = p.sns.lfPairChk;
+    bool            lfPair  = p.sns.lfPairChk,
+                    exclBad = p.sns.exclBadShks;
 
-    if( SV.edit( saveStr, lfPair ) ) {
-        mainApp()->cfgCtl()->graphSetsImSaveStr( saveStr, ip, lfPair );
+    if( SV.edit( saveStr, lfPair, exclBad ) ) {
+        mainApp()->cfgCtl()->graphSetsImSaveStr( saveStr, ip, lfPair, exclBad );
         updateRHSFlags();
     }
 }
@@ -870,9 +821,14 @@ QString SVGrafsM_Im::myChanName( int ic ) const
 }
 
 
-const QBitArray& SVGrafsM_Im::mySaveBits() const
+const QBitArray SVGrafsM_Im::mySaveBits() const
 {
-    return p.im.prbj[ip].sns.saveBits;
+    const CimCfg::PrbEach   &E = p.im.prbj[ip];
+
+    if( E.imCumTypCnt[CimCfg::imSumNeural] == E.imCumTypCnt[CimCfg::imSumAP] )
+        return E.saveBits( p.sns.exclBadShks );
+    else
+        return E.sns.saveBits;
 }
 
 
@@ -906,6 +862,52 @@ int SVGrafsM_Im::mySetUsrTypes()
 }
 
 
+// Call this only for neural channels!
+//
+void SVGrafsM_Im::computeGraphMouseOverVars(
+    int         ic,
+    double      &y,
+    double      &vmax,
+    double      &mean,
+    double      &stdev,
+    double      &rms,
+    const char* &unit ) const
+{
+    const CimCfg::PrbEach   &E      = p.im.prbj[ip];
+    const GraphStats        &stat   = ic2stat[ic];
+
+    double  gain = E.chanGain( ic );
+
+    y       = scalePlotValue( y, gain );
+
+    drawMtx.lock();
+    mean    = scalePlotValue( stat.mean(), gain );
+    stdev   = scalePlotValue( stat.stdDev(), gain );
+    rms     = scalePlotValue( stat.rms(), gain );
+    drawMtx.unlock();
+
+    vmax = E.roTbl->maxVolts() / (ic2Y[ic].yscl * gain);
+    unit = "V";
+
+    if( vmax < 0.001 ) {
+        y       *= 1e6;
+        vmax    *= 1e6;
+        mean    *= 1e6;
+        stdev   *= 1e6;
+        rms     *= 1e6;
+        unit     = "uV";
+    }
+    else if( vmax < 1.0 ) {
+        y       *= 1e3;
+        vmax    *= 1e3;
+        mean    *= 1e3;
+        stdev   *= 1e3;
+        rms     *= 1e3;
+        unit     = "mV";
+    }
+}
+
+
 // Called only from init().
 //
 void SVGrafsM_Im::loadSettings()
@@ -924,7 +926,7 @@ void SVGrafsM_Im::loadSettings()
     set.sAveSel     = settings.value( "sAveSel", 0 ).toInt();
     set.tnChkOn     = settings.value( "tnChkOn", false ).toBool();
     set.txChkOn     = false;
-    set.binMaxOn    = settings.value( "binMaxOn", false ).toBool();
+    set.binMaxOn    = settings.value( "binMaxOn", true ).toBool();
     set.usrOrder    = settings.value( "usrOrder", true ).toBool();
     settings.endGroup();
 }
@@ -981,50 +983,6 @@ double SVGrafsM_Im::scalePlotValue( double v, double gain ) const
 }
 
 
-// Call this only for neural channels!
-//
-void SVGrafsM_Im::computeGraphMouseOverVars(
-    int         ic,
-    double      &y,
-    double      &mean,
-    double      &stdev,
-    double      &rms,
-    const char* &unit ) const
-{
-    const CimCfg::PrbEach   &E      = p.im.prbj[ip];
-    const GraphStats        &stat   = ic2stat[ic];
-
-    double  gain = E.chanGain( ic ),
-            vmax;
-
-    y       = scalePlotValue( y, gain );
-
-    drawMtx.lock();
-    mean    = scalePlotValue( stat.mean(), gain );
-    stdev   = scalePlotValue( stat.stdDev(), gain );
-    rms     = scalePlotValue( stat.rms(), gain );
-    drawMtx.unlock();
-
-    vmax = E.roTbl->maxVolts() / (ic2Y[ic].yscl * gain);
-    unit = "V";
-
-    if( vmax < 0.001 ) {
-        y       *= 1e6;
-        mean    *= 1e6;
-        stdev   *= 1e6;
-        rms     *= 1e6;
-        unit     = "uV";
-    }
-    else if( vmax < 1.0 ) {
-        y       *= 1e3;
-        mean    *= 1e3;
-        stdev   *= 1e3;
-        rms     *= 1e3;
-        unit     = "mV";
-    }
-}
-
-
 #ifdef PAUSEWHOLESLOT
 bool SVGrafsM_Im::okToPause()
 {
@@ -1072,10 +1030,10 @@ bool SVGrafsM_Im::stdbyDialog( QString &stdbyStr )
 
             E2.stdbyStr = ui.chansLE->text().trimmed();
 
-            if( E2.deriveStdbyBits(
+            if( E2.deriveUserStdbyBits(
                 err, E.imCumTypCnt[CimCfg::imSumAP], ip ) ) {
 
-                changed = E2.stdbyBits != E.stdbyBits;
+                changed = E2.stdbyBits( true ) != E.stdbyBits( true );
 
                 if( changed )
                     stdbyStr = E2.stdbyStr;

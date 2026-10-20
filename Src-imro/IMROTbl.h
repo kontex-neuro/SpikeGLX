@@ -1,12 +1,17 @@
 #ifndef IMROTBL_H
 #define IMROTBL_H
 
+#include "qhashfunctions.h"
 #include <QString>
 
 #include <vector>
 
 struct GeomMap;
 struct ShankMap;
+
+namespace NeuropixAPI {
+struct IProbe;
+}
 
 class QBitArray;
 
@@ -15,28 +20,70 @@ class QBitArray;
 /* ---------------------------------------------------------------- */
 
 enum T_probe_tech {
-    t_tech_sim  = 0,
-    t_tech_std  = 1,
-    t_tech_qb   = 2,
-    t_tech_opto = 20,
-    t_tech_nxt  = 30
+    t_tech_sim      = 0,
+    t_tech_std      = 1,
+    t_tech_qb       = 2,
+    t_tech_opto_p1  = 20,
+    t_tech_np3_ppa  = 30,
+    t_tech_np3_pa   = 31
 };
 
 enum T_probe_mapping {
-    t_map_np1   = 0,
-    t_map_np2ss = 1,
-    t_map_np2ms = 2,
-    t_map_uhd   = 3
+    t_map_np1       = 0,
+    t_map_np2ss     = 1,
+    t_map_np2ms     = 2,
+    t_map_uhd       = 3
 };
 
 enum T_probe_fetch {
-    t_fetch_np1 = 0,
-    t_fetch_np2 = 2,
-    t_fetch_qb  = 4,
-    t_fetch_obx = 9
+    t_fetch_np1     = 0,
+    t_fetch_np2     = 2,
+    t_fetch_qb      = 4,
+    t_fetch_obx     = 9
 };
 
 #define IMRO_ROI_MAX    16
+
+// Hardware helper
+//
+struct PAddr {
+    qint8   slot,
+            port,
+            dock;
+    PAddr() : slot(0), port(0), dock(0)         {}
+    PAddr( int slot, int port, int dock )
+        : slot(slot), port(port), dock(dock)    {}
+    QString tx_s() const
+        {return QString("slot %1")
+                .arg( slot );
+        }
+    QString tx_sp() const
+        {return QString("slot %1 port %2")
+                .arg( slot ).arg( port );
+        }
+    QString tx_spd() const
+        {return QString("slot %1 port %2 dock %3")
+                .arg( slot ).arg( port ).arg( dock );
+        }
+    bool eq_sp( const PAddr& rhs ) const
+        {return slot==rhs.slot && port==rhs.port;}
+    bool operator==( const PAddr& rhs ) const
+        {return eq_sp( rhs ) && dock==rhs.dock;}
+    bool operator<( const PAddr& rhs ) const
+        {
+            if( slot < rhs.slot )
+                return true;
+            if( slot > rhs.slot )
+                return false;
+            if( port < rhs.port )
+                return true;
+            if( port > rhs.port )
+                return false;
+            return dock < rhs.dock;
+        }
+};
+inline size_t qHash( const PAddr& key, size_t seed = 0 )
+    {return qHashMulti( seed, key.slot, key.port, key.dock );}
 
 // Editing helper - columns in hwr coords
 //
@@ -194,6 +241,15 @@ public:
     virtual int lfGain( int ch ) const = 0;
     virtual int apFlt( int ch ) const = 0;
 
+    virtual void optoGetEmts( std::vector<float> &vRows, int color ) const
+        {vRows.clear(); Q_UNUSED(color);}
+    virtual void optoSetCur( int color, int site )
+        {Q_UNUSED(color); Q_UNUSED(site)}
+    virtual int optoGetCur( int color ) const
+        {Q_UNUSED(color); return -1;}
+    virtual int optoGetNeib( std::vector<int> &vChan, int color ) const
+        {Q_UNUSED(vChan); Q_UNUSED(color); return -1;}
+
     virtual bool chIsRef( int ch ) const = 0;
     virtual int idxToGain( int idx ) const = 0;
     virtual int gainToIdx( int gain ) const = 0;
@@ -208,15 +264,12 @@ public:
 
 // Hardware
 
-    virtual int selectSites(
-        int     slot,
-        int     port,
-        int     dock,
-        bool    write,
-        bool    check ) const;
-    virtual int selectRefs( int slot, int port, int dock ) const;
-    virtual int selectGains( int slot, int port, int dock ) const;
-    virtual int selectAPFlts( int slot, int port, int dock ) const;
+    // selectSites writeMode {0=skip, 1=strict, 2=permissive}
+
+    virtual int selectSites4( const PAddr& adr, int writeMode ) const;
+    virtual int selectRefs4( const PAddr& adr ) const;
+    virtual int selectGains4( const PAddr& adr ) const;
+    virtual int selectAPFlts4( const PAddr& adr ) const;
 
 // Edit
 
@@ -227,16 +280,18 @@ public:
     virtual IMRO_Attr edit_Attr_cur() const     {return IMRO_Attr();}
     virtual bool edit_Attr_canonical() const    {return false;}
     virtual void edit_exclude_1( tImroSites vX, const IMRO_Site &s ) const
-        {vX.clear(); Q_UNUSED( s )}
+        {vX.clear(); Q_UNUSED(s)}
     virtual int edit_site2Chan( const IMRO_Site &s ) const
-        {Q_UNUSED( s ) return 0;}
+        {Q_UNUSED(s) return 0;}
     virtual void edit_ROI2tbl( tconstImroROIs vR, const IMRO_Attr &A )
-        {Q_UNUSED( vR ) Q_UNUSED( A )}
+        {Q_UNUSED(vR) Q_UNUSED(A)}
     virtual void edit_defaultROI( tImroROIs vR ) const;
     virtual bool edit_isCanonical( tImroROIs vR ) const;
     void edit_tbl2ROI( tImroROIs vR ) const;
     void edit_exclude( tImroSites vX, tconstImroROIs vR ) const;
     void edit_ROI2Bits( QBitArray &b, tconstImroROIs vR ) const;
+
+    static void edit_shankMap2ROI( tImroROIs vR, ShankMap &M, int ncolhwr );
 
 // Allocate
 
@@ -258,16 +313,13 @@ public:
         int             bsctech,
         int             slot );
     static QString hsCompatTech(
-        int     hstech,
-        int     bsctech,
-        int     slot,
-        int     port );
+        int             hstech,
+        int             bsctech,
+        const PAddr&    adr );
     static QString prbCompatTech(
-        int     prbtech,
-        int     bsctech,
-        int     slot,
-        int     port,
-        int     dock );
+        int             prbtech,
+        int             bsctech,
+        const PAddr&    adr );
 };
 
 #endif  // IMROTBL_H

@@ -81,9 +81,9 @@ QString CalSRStream::remark() const
 
 void CalSRWorker::run()
 {
-    int nIM = vIM.size(),
-        nOB = vOB.size(),
-        nNI = vNI.size();
+    int nIM = (int)vIM.size(),
+        nOB = (int)vOB.size(),
+        nNI = (int)vNI.size();
 
     pctCum = 0;
     pctMax = 10*(nIM + nOB + nNI);
@@ -341,7 +341,7 @@ void CalSRWorker::scanDigital(
 QFile f( QString("%1/%2_edges.txt")
         .arg( mainApp()->dataDir() )
         .arg( df->fileLblFromObj() ) );
-f.open( QIODevice::WriteOnly | QIODevice::Text );
+(void)f.open( QIODevice::WriteOnly | QIODevice::Text );
 QTextStream ts( &f );
 #endif
 
@@ -368,7 +368,7 @@ QTextStream ts( &f );
             tenth   = 0;
     bool    isHi    = false;
 
-    int iword   = df->fileChans().indexOf( dword ),
+    int iword   = df->fileChans().indexOf( (uint)dword ),
         mask    = 1 << (syncBit % 16);
 
     if( iword < 0 ) {
@@ -531,7 +531,7 @@ void CalSRWorker::scanAnalog(
 QFile f( QString("%1/%2_edges.txt")
         .arg( mainApp()->dataDir() )
         .arg( df->fileLblFromObj() ) );
-f.open( QIODevice::WriteOnly | QIODevice::Text );
+(void)f.open( QIODevice::WriteOnly | QIODevice::Text );
 QTextStream ts( &f );
 #endif
 
@@ -558,7 +558,7 @@ QTextStream ts( &f );
             tenth   = 0;
     bool    isHi    = false;
 
-    int iword   = df->fileChans().indexOf( syncChan ),
+    int iword   = df->fileChans().indexOf( (uint)syncChan ),
         T       = syncThresh / df->vRange().rmax * 32768;
 
     if( iword < 0 ) {
@@ -816,7 +816,9 @@ void CalSRRun::initRun()
     p.sns.runName   =
         QString("CalSRate_%1")
         .arg( dateTime2Str( tCreate, Qt::ISODate ).replace( ":", "." ) );
-    p.sns.fldPerPrb = false;
+    p.sns.exclBadShks   = false;
+    p.sns.fldPerPrb     = false;
+    p.sns.sepShanks     = false;
 
     cfg->setParams( p, false );
 }
@@ -842,10 +844,10 @@ void CalSRRun::fmtResults(
 {
     msg = "Stream  old rate  :  meas rate +/- stderr  :  remarks\n\n";
 
-    for( int is = 0, ns = vIM.size(); is < ns; ++is )
+    for( int is = 0, ns = (int)vIM.size(); is < ns; ++is )
         msg += vIM[is].result();
 
-    for( int is = 0, ns = vOB.size(); is < ns; ++is )
+    for( int is = 0, ns = (int)vOB.size(); is < ns; ++is )
         msg += vOB[is].result();
 
     if( vNI.size() )
@@ -927,7 +929,7 @@ void CalSRRun::finish_cleanup()
         // Imec
         // ----
 
-        for( int is = 0, ns = vIM.size(); is < ns; ++is ) {
+        for( int is = 0, ns = (int)vIM.size(); is < ns; ++is ) {
 
             const CalSRStream   &S = vIM[is];
 
@@ -943,7 +945,7 @@ void CalSRRun::finish_cleanup()
         // Obx
         // ---
 
-        for( int is = 0, ns = vOB.size(); is < ns; ++is ) {
+        for( int is = 0, ns = (int)vOB.size(); is < ns; ++is ) {
 
             const CalSRStream   &S = vOB[is];
 

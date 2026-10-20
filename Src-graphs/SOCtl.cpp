@@ -118,7 +118,7 @@ void SOWorker::scan( SOGroup &G, SOStream &S )
             if( 1 != S.aiQ->getNSampsFromCt( data, outCt - 32, WAVEMAX ) )
                 break;
 
-            if( data.size() < WAVEMAX * G.nC )
+            if( (int)data.size() < WAVEMAX * G.nC )
                 break;
 
             src  = &data[G.ch];
@@ -168,7 +168,9 @@ SOFetcher::SOFetcher()
     Connect( worker, SIGNAL(finished()), worker, SLOT(deleteLater()) );
     Connect( worker, SIGNAL(destroyed()), thread, SLOT(quit()), Qt::DirectConnection );
 
+    thread->setServiceLevel( QThread::QualityOfService::Eco );
     thread->start();
+    thread->setPriority( QThread::LowPriority );
 }
 
 
@@ -207,10 +209,27 @@ void SOFetcher::setGroups( SOGroup *grpbase, const DAQ::Params &p )
 /* ctor/dtor ------------------------------------------------------ */
 /* ---------------------------------------------------------------- */
 
+#ifdef Q_OS_WIN
+
 SOCtl::SOCtl( const DAQ::Params &p, QWidget *parent )
     :   QDialog(parent), p(p), soUI(0), fetch(0)
 {
+    setWindowFlags( Qt::Tool );
+    setAttribute( Qt::WA_DeleteOnClose, false );
 }
+
+#else
+
+SOCtl::SOCtl( const DAQ::Params &p, QWidget *parent )
+    :   QDialog(0), p(p), soUI(0), fetch(0)
+{
+    Q_UNUSED( parent )
+
+    setWindowFlags( Qt::WindowStaysOnTopHint );
+    setAttribute( Qt::WA_DeleteOnClose, false );
+}
+
+#endif
 
 
 void SOCtl::predelete()
@@ -218,6 +237,14 @@ void SOCtl::predelete()
     saveScreenState();
     emit closed( this );
 
+#ifdef Q_OS_LINUX
+    deleteLater();
+#endif
+}
+
+
+SOCtl::~SOCtl()
+{
     if( soUI ) {
         delete soUI;
         soUI = 0;
@@ -340,11 +367,6 @@ void SOCtl::init()
     ConnectUI( soUI->ySB3, SIGNAL(valueChanged(int)), this, SLOT(ySB3Changed(int)) );
 
     ConnectUI( soUI->helpBut, SIGNAL(clicked()), this, SLOT(helpBut()) );
-
-// Window
-
-    setWindowFlags( windowFlags() | Qt::Tool );
-    setAttribute( Qt::WA_DeleteOnClose, false );
 
     restoreScreenState();
 }
@@ -496,7 +518,12 @@ bool SOCtl::eventFilter( QObject *watched, QEvent *event )
 
         if( e->modifiers() == Qt::ControlModifier ) {
 
-            if( e->key() == Qt::Key_A ) {
+            if( e->key() == Qt::Key_Z ) {
+                mainApp()->act.raiseConsAct->trigger();
+                e->ignore();
+                return true;
+            }
+            else if( e->key() == Qt::Key_A ) {
                 mainApp()->act.aoDlgAct->trigger();
                 e->ignore();
                 return true;
@@ -693,7 +720,7 @@ void SOCtl::saveScreenState() const
 {
     STDSETTINGS( settings, "windowlayout" );
 
-    settings.setValue( "WinLayout_Spikes/geometry", saveGeometry() );
+    settings.setValue( "WinLayout_Spikes/geometry", geomSave( this, 26, 5 ) );
 }
 
 

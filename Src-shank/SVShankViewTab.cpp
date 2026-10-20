@@ -75,8 +75,13 @@ SVShankViewTab::~SVShankViewTab()
 /* Public --------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-void SVShankViewTab::init()
+void SVShankViewTab::init( bool autosize )
 {
+    if( autosize ) {
+        set.yPix = 8;
+        SC->saveSettings();
+    }
+
     SC->view()->setRowPix( set.yPix );
     SC->syncYPix( set.yPix );
 
@@ -137,6 +142,12 @@ void SVShankViewTab::setAnatomyPP( const QString &elems, int ip, int sk )
 
     if( svTabUI->tracesChk->isChecked() )
         emit SC->gimmeTraces();
+}
+
+
+void SVShankViewTab::setEmitters( int blue, int red )
+{
+    SC->view()->setEmitters( blue, red );
 }
 
 

@@ -1,5 +1,6 @@
 
 #include "IMROTbl_T21base.h"
+#include "Util.h"
 
 #ifdef HAVE_IMEC
 #include "IMEC/NeuropixAPI.h"
@@ -9,6 +10,7 @@ using namespace Neuropixels;
 #include <QIODevice>
 #include <QRegularExpression>
 #include <QTextStream>
+#include <QThread>
 
 /* ---------------------------------------------------------------- */
 /* struct IMRODesc ------------------------------------------------ */
@@ -164,7 +166,7 @@ bool IMROTbl_T21base::isConnectedSame( const IMROTbl *rhs ) const
 }
 
 
-// Pattern: (type,nchan)(chn mbank refid elec)()()...
+// Pattern: (pn,nchan)(chn mbank refid elec)()()...
 //
 QString IMROTbl_T21base::toString() const
 {
@@ -172,7 +174,7 @@ QString IMROTbl_T21base::toString() const
     QTextStream ts( &s, QIODevice::WriteOnly );
     int         n = nChan();
 
-    ts << "(" << type << "," << n << ")";
+    ts << "(" << pn << "," << n << ")";
 
     for( int i = 0; i < n; ++i )
         ts << e[i].toString( i );
@@ -181,7 +183,7 @@ QString IMROTbl_T21base::toString() const
 }
 
 
-// Pattern: (type,nchan)(chn mbank refid elec)()()...
+// Pattern: (pn,nchan)(chn mbank refid elec)()()...
 //
 // Return true if file type compatible.
 //
@@ -200,18 +202,26 @@ bool IMROTbl_T21base::fromString( QString *msg, const QString &s )
 
     if( hl.size() != 2 ) {
         if( msg )
-            *msg = "Wrong imro header format [should be (type,nchan)]";
+            *msg = "Wrong imro header format [should be (pn,nchan)]";
         return false;
     }
 
-    int type = hl[0].toInt();
+    bool    type_ok;
 
-    if( type != typeConst() ) {
-        if( msg ) {
-            *msg = QString("Wrong imro type[%1] for probe type[%2]")
-                    .arg( type ).arg( typeConst() );
+    if( hl[0].toInt( &type_ok ) == typeConst() && type_ok )
+        ;
+    else {
+        int type;
+        type_ok = pnToType( type, hl[0].trimmed() );
+
+        if( !type_ok || type != typeConst() ) {
+            if( msg ) {
+                *msg =
+                QString("Wrong imro header id[%1] for probe pn[%2]")
+                .arg( hl[0].trimmed() ).arg( pn );
+            }
+            return false;
         }
-        return false;
     }
 
 // Entries
@@ -331,37 +341,53 @@ void IMROTbl_T21base::muxTable( int &nADC, int &nGrp, std::vector<int> &T ) cons
 
 // This method connects multiple electrodes per channel.
 //
-int IMROTbl_T21base::selectSites(
-    int     slot,
-    int     port,
-    int     dock,
-    bool    write,
-    bool    check ) const
+int IMROTbl_T21base::selectSites4( const PAddr& adr, int writeMode ) const
 {
 #ifdef HAVE_IMEC
 // ------------------------------------
 // Connect all according to table banks
 // ------------------------------------
 
+    NP_ErrorCode    err;
+
     for( int ic = 0, nC = nChan(); ic < nC; ++ic ) {
 
         if( chIsRef( ic ) )
             continue;
 
-        int             shank, bank;
-        NP_ErrorCode    err;
+        int bank, shank = elShankAndBank( bank, ic );
 
-        shank = elShankAndBank( bank, ic );
-
-        err = np_selectElectrodeMask( slot, port, dock, ic,
+        err = np_selectElectrodeMask( adr.slot, adr.port, adr.dock, ic,
                 shank, electrodebanks_t(bank) );
 
         if( err != SUCCESS )
             return err;
     }
 
-    if( write )
-        np_writeProbeConfiguration( slot, port, dock, check );
+    if( writeMode ) {
+
+        for( int itry = 1; itry <= 10; ++itry ) {
+
+            err = np_writeProbeConfiguration(
+                    adr.slot, adr.port, adr.dock, writeMode == 1 );
+
+            if( err == SUCCESS ) {
+                if( itry > 1 ) {
+                    Warning() <<
+                    QString("Probe(%1): writeConfig() took %2 tries.")
+                    .arg( adr.tx_spd() ).arg( itry );
+                }
+                break;
+            }
+
+            QThread::msleep( 100 );
+        }
+
+        return err;
+    }
+#else
+    Q_UNUSED( adr )
+    Q_UNUSED( writeMode )
 #endif
 
     return 0;
@@ -445,11 +471,11 @@ bool IMROTbl_T21base::edit_Attr_canonical() const
 
 void IMROTbl_T21base::edit_exclude_1( tImroSites vX, const IMRO_Site &s ) const
 {
-    T21Key  K = s2k[s];
+    const T21Key    K = s2k[s];
 
     QMap<T21Key,IMRO_Site>::const_iterator
-        it  = k2s.find( T21Key( K.c, 1 ) ),
-        end = k2s.end();
+        it  = k2s.constFind( T21Key( K.c, 1 ) ),
+        end = k2s.constEnd();
 
     for( ; it != end; ++it ) {
         const T21Key  &ik = it.key();
@@ -472,7 +498,7 @@ void IMROTbl_T21base::edit_ROI2tbl( tconstImroROIs vR, const IMRO_Attr &A )
     e.clear();
     e.resize( imType21baseChan );
 
-    for( int ib = 0, nb = vR.size(); ib < nb; ++ib ) {
+    for( int ib = 0, nb = (int)vR.size(); ib < nb; ++ib ) {
 
         const IMRO_ROI  &B = vR[ib];
 

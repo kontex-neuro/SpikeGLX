@@ -211,8 +211,10 @@ private:
     };
 
     struct SaveOb {
-        int     yPix;
-        bool    txChkOn;
+        int     yPix,
+                binMax;     // {0=Off, 1=slow, 2=fast, 3=faster}
+        bool    magChkOn,
+                txChkOn;
 
         void loadSettings( QSettings &S );
         void saveSettings( QSettings &S ) const;
@@ -224,7 +226,8 @@ private:
                 bandSel,    // {0=off, 1=AP, 2=LF}
                 sAveSel,    // {0=off, 1=lcl, 2=lcl', 3=gbl, 4=dmx}
                 binMax;     // {0=Off, 1=slow, 2=fast, 3=faster}
-        bool    tnChkOn,
+        bool    magChkOn,
+                tnChkOn,
                 txChkOn;
 
         void loadSettings( QSettings &S );
@@ -343,10 +346,10 @@ public:
     int    tbGetyPix() const
         {
             switch( fType ) {
-                case fvAP: return sav.im.yPixAp;
-                case fvLF: return sav.im.yPixLf;
-                case fvOB: return sav.ob.yPix;
-                case fvNI: return sav.ni.yPix;
+                case fvAP:          return sav.im.yPixAp;
+                case fvLF:          return sav.im.yPixLf;
+                case fvOB:          return sav.ob.yPix;
+                default /*fvNI*/:   return sav.ni.yPix;
             }
         }
     double tbGetyScl() const
@@ -355,6 +358,14 @@ public:
                 case fvAP: return sav.im.ySclAp;
                 case fvLF: return sav.im.ySclLf;
                 default:   return sav.all.ySclAux;
+            }
+        }
+    bool tbGetMagChkOn() const
+        {
+            switch( fType ) {
+                case fvOB: return sav.ob.magChkOn;
+                case fvNI: return sav.ni.magChkOn;
+                default:   return true;
             }
         }
     int     tbGetNDivs() const      {return sav.all.nDivs;}
@@ -377,25 +388,26 @@ public:
     bool    tbGetTnChkOn() const
         {
             switch( fType ) {
-                case fvAP: return sav.im.tnChkOnAp;
-                case fvLF: return sav.im.tnChkOnLf;
-                case fvOB: return false;
-                case fvNI: return sav.ni.tnChkOn;
+                case fvAP:          return sav.im.tnChkOnAp;
+                case fvLF:          return sav.im.tnChkOnLf;
+                case fvOB:          return false;
+                default /*fvNI*/:   return sav.ni.tnChkOn;
             }
         }
     bool    tbGetTxChkOn() const
         {
             switch( fType ) {
                 case fvAP:
-                case fvLF: return false;
-                case fvOB: return sav.ob.txChkOn;
-                case fvNI: return sav.ni.txChkOn;
+                case fvLF:          return false;
+                case fvOB:          return sav.ob.txChkOn;
+                default /*fvNI*/:   return sav.ni.txChkOn;
             }
         }
     int     tbGetBinMax() const
         {
             switch( fType ) {
                 case fvAP: return sav.im.binMax;
+                case fvOB: return sav.ob.binMax;
                 case fvNI: return sav.ni.binMax;
                 default:   return 0;
             }
@@ -419,6 +431,7 @@ public:
         int     inarow,
         int     maxrow,
         bool    gbldmx );
+    void svyMenuExportHandler() const;
     void svyScrollToShankBank( int shank, int bank );
 
 public slots:
@@ -429,6 +442,7 @@ public slots:
     void tbSetXScale( double d );
     void tbSetYPix( int n );
     void tbSetYScale( double d );
+    void tbSetMagChk();
     void tbSetMuxGain( double d );
     void tbSetNDivs( int n );
     void tbTnClicked( bool b );
@@ -456,6 +470,7 @@ private slots:
     void file_Link();
     void file_Unlink();
     void file_Export();
+    void file_ExportSurvey();
     void file_ChanMap();
     void file_ZoomIn();
     void file_ZoomOut();
@@ -499,8 +514,8 @@ private slots:
     void linkRecvDraw();
 
 protected:
-    virtual bool eventFilter( QObject *obj, QEvent *e );
-    virtual void closeEvent( QCloseEvent *e );
+    virtual bool eventFilter( QObject *obj, QEvent *event );
+    virtual void closeEvent( QCloseEvent *event );
 
 private:
 // Data-independent inits
@@ -516,6 +531,7 @@ private:
 
     void loadSettings();
     void saveSettings() const;
+    void magSaveRestore( bool save );
 
     int nSampsPerGraph() const;
     void updateNDivText();
@@ -536,6 +552,7 @@ private:
     void computeGraphMouseOverVars(
         int         ig,
         double      &y,
+        double      &vmax,
         double      &mean,
         double      &stdev,
         double      &rms,
@@ -569,6 +586,7 @@ private:
     void linkTile( FVLinkRec &L );
     void linkStaticSave();
     void linkStaticRestore( const DFRunTag &runTag );
+    void linkMenuHandler();
 };
 
 #endif  // FILEVIEWERWINDOW_H

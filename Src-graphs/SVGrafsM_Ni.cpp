@@ -31,7 +31,9 @@ SVGrafsM_Ni::SVGrafsM_Ni(
     int                 jpanel )
     :   SVGrafsM(gw, p, jsNI, 0, jpanel)
 {
-    if( neurChanCount() ) {
+    int nN = p.ni.niCumTypCnt[CniCfg::niSumNeural];
+
+    if( nN ) {
         shankCtl = new SVShankCtl_Ni( p, jpanel, this );
         shankCtl->init();
         ConnectUI( shankCtl, SIGNAL(selChanged(int,bool)), this, SLOT(externSelectChan(int)) );
@@ -61,7 +63,7 @@ SVGrafsM_Ni::SVGrafsM_Ni(
     cTTLAction = new QAction( "Color TTL Events...", this );
     ConnectUI( cTTLAction, SIGNAL(triggered()), this, SLOT(colorTTL()) );
 
-    car.setChans( chanCount(), neurChanCount() );
+    car.setChans( p.stream_nChans( jsNI, 0 ), nN );
     car.setSU( &p.ni.sns.shankMap );
 }
 
@@ -145,7 +147,7 @@ void SVGrafsM_Ni::putSamps( vec_i16 &data, quint64 headCt )
 
     drawMtx.lock();
 
-    bool    drawBinMax  = set.binMaxOn && dwnSmp > 1 && set.bandSel != 2,
+    bool    drawBinMax  = set.binMaxOn && dwnSmp > 1,
             sAveLocal   = false;
 
     // ---------------------------------
@@ -187,7 +189,7 @@ void SVGrafsM_Ni::putSamps( vec_i16 &data, quint64 headCt )
 
     if( set.txChkOn ) {
         Tx.updateLvl( &data[0], ntpts, dwnSmp );
-        Tx.apply( &data[0], ntpts, dwnSmp );
+        Tx.apply( &data[0], ntpts, (drawBinMax ? 1 : dwnSmp) );
     }
 
 // ---------------------
@@ -225,9 +227,9 @@ void SVGrafsM_Ni::putSamps( vec_i16 &data, quint64 headCt )
         qint16  *d  = &data[ic];
         int     ny  = 0;
 
-        if( ic < nNu ) {
+        ic2Y[ic].drawBinMax = false;
 
-            ic2Y[ic].drawBinMax = false;
+        if( ic < nNu ) {
 
             if( !p.ni.sns.shankMap.e[ic].u ) {
 
@@ -236,16 +238,16 @@ void SVGrafsM_Ni::putSamps( vec_i16 &data, quint64 headCt )
                 goto putData;
             }
 
-            // -------------------
-            // Neural downsampling
-            // -------------------
+            // ------
+            // BinMax
+            // ------
 
             // Within each bin, report both max and min
             // values. This ensures spikes aren't missed.
             // Max in ybuf, min in ybuf2.
 
             if( drawBinMax ) {
-
+do_binmax:
                 int ndRem = ntpts;
 
                 ic2Y[ic].drawBinMax = true;
@@ -270,7 +272,7 @@ void SVGrafsM_Ni::putSamps( vec_i16 &data, quint64 headCt )
 
                         // By NOT statting every point in the bin:
                         // (1) Stats agree for all binMax settings.
-                        // (2) BinMax ~30% fatster.
+                        // (2) BinMax ~30% faster.
                         //
                         // stat.add( val );
 
@@ -285,6 +287,11 @@ void SVGrafsM_Ni::putSamps( vec_i16 &data, quint64 headCt )
                     ybuf[ny]  = vmax * ysc;
                     ybuf2[ny] = vmin * ysc;
                     ++ny;
+                }
+
+                switch( set.sAveSel ) {
+                    case 1:
+                    case 2: sAveLocal = true;
                 }
             }
             else if( sAveLocal ) {
@@ -305,6 +312,11 @@ void SVGrafsM_Ni::putSamps( vec_i16 &data, quint64 headCt )
             // ----------
             // Aux analog
             // ----------
+
+            if( drawBinMax ) {
+                sAveLocal = false;
+                goto do_binmax;
+            }
 
 draw_analog:
             for( int it = 0; it < ntpts; it += dwnSmp, d += dstep ) {
@@ -375,35 +387,21 @@ void SVGrafsM_Ni::updateRHSFlags()
     QMutexLocker    ml( &drawMtx );
     QMutexLocker    ml2( &theX->dataMtx );
 
-// First consider only save flags for all channels
+// Init and do save flags
 
     const QBitArray &saveBits = p.ni.sns.saveBits;
 
-    for( int ic = 0, nC = ic2Y.size(); ic < nC; ++ic ) {
+    for( int ic = 0, nC = (int)ic2Y.size(); ic < nC; ++ic )
+        ic2Y[ic].rhsLabel = (saveBits.testBit( ic ) ? rhsSave : 0);
 
-        MGraphY &Y = ic2Y[ic];
+// Audio
 
-        if( saveBits.testBit( ic ) )
-            Y.rhsLabel = "S";
-        else
-            Y.rhsLabel.clear();
-    }
+    std::vector<int>    vChan;
 
-// Next rewrite the few audio channels
+    if( mainApp()->getAOCtl()->uniqueChans( vChan, p.jsip2stream( jsNI, 0 ) ) ) {
 
-    std::vector<int>    vAI;
-
-    if( mainApp()->getAOCtl()->uniqueAIs( vAI, p.jsip2stream( jsNI, 0 ) ) ) {
-
-        for( int ic : vAI ) {
-
-            MGraphY &Y = ic2Y[ic];
-
-            if( saveBits.testBit( ic ) )
-                Y.rhsLabel = "A S";
-            else
-                Y.rhsLabel = "A  ";
-        }
+        for( int ic : vChan )
+            ic2Y[ic].rhsLabel |= rhsAudio;
     }
 }
 
@@ -508,75 +506,6 @@ void SVGrafsM_Ni::sAveSelChanged( int sel )
 /* ---------------------------------------------------------------- */
 /* Private slots -------------------------------------------------- */
 /* ---------------------------------------------------------------- */
-
-void SVGrafsM_Ni::myMouseOverGraph( double x, double y, int iy )
-{
-    if( iy < 0 || iy >= int(theX->Y.size()) ) {
-        timStatBar.latestString( "" );
-        return;
-    }
-
-    int     ic          = lastMouseOverChan = theX->Y[iy]->usrChan;
-    bool    isNowOver   = true;
-
-    if( ic < 0 || ic >= chanCount() ) {
-        timStatBar.latestString( "" );
-        return;
-    }
-
-    QWidget *w = QApplication::widgetAt( QCursor::pos() );
-
-    if( !w || !dynamic_cast<MGraph*>(w) )
-        isNowOver = false;
-
-    double      mean, rms, stdev;
-    QString     msg;
-    const char  *unit,
-                *swhere = (isNowOver ? "Mouse over" : "Last mouse-over");
-    int         h,
-                m;
-
-    h = int(x / 3600);
-    x = x - h * 3600;
-    m = x / 60;
-    x = x - m * 60;
-
-    if( ic < analogChanCount() ) {
-
-        // analog readout
-
-        computeGraphMouseOverVars( ic, y, mean, stdev, rms, unit );
-
-        msg = QString(
-            "%1 %2 @ pos (%3h%4m%5s, %6 %7)"
-            " -- {mean, rms, stdv} %7: {%8, %9, %10}")
-            .arg( swhere )
-            .arg( myChanName( ic ) )
-            .arg( h, 2, 10, QChar('0') )
-            .arg( m, 2, 10, QChar('0') )
-            .arg( x, 0, 'f', 3 )
-            .arg( y, 0, 'f', 4 )
-            .arg( unit )
-            .arg( mean, 0, 'f', 4 )
-            .arg( rms, 0, 'f', 4 )
-            .arg( stdev, 0, 'f', 4 );
-    }
-    else {
-
-        // digital readout
-
-        msg = QString(
-            "%1 %2 @ pos %3h%4m%5s")
-            .arg( swhere )
-            .arg( myChanName( ic ) )
-            .arg( h, 2, 10, QChar('0') )
-            .arg( m, 2, 10, QChar('0') )
-            .arg( x, 0, 'f', 3 );
-    }
-
-    timStatBar.latestString( msg );
-}
-
 
 void SVGrafsM_Ni::myClickGraph( double x, double y, int iy )
 {
@@ -712,7 +641,7 @@ QString SVGrafsM_Ni::myChanName( int ic ) const
 }
 
 
-const QBitArray& SVGrafsM_Ni::mySaveBits() const
+const QBitArray SVGrafsM_Ni::mySaveBits() const
 {
     return p.ni.sns.saveBits;
 }
@@ -744,6 +673,51 @@ int SVGrafsM_Ni::mySetUsrTypes()
         ic2Y[ic].usrType = 2;
 
     return 2;
+}
+
+
+// Call this only for analog channels!
+//
+void SVGrafsM_Ni::computeGraphMouseOverVars(
+    int         ic,
+    double      &y,
+    double      &vmax,
+    double      &mean,
+    double      &stdev,
+    double      &rms,
+    const char* &unit ) const
+{
+    const GraphStats    &stat = ic2stat[ic];
+
+    double  gain = p.ni.chanGain( ic );
+
+    y       = scalePlotValue( y, gain );
+
+    drawMtx.lock();
+    mean    = scalePlotValue( stat.mean(), gain );
+    stdev   = scalePlotValue( stat.stdDev(), gain );
+    rms     = scalePlotValue( stat.rms(), gain );
+    drawMtx.unlock();
+
+    vmax = p.ni.range.rmax / (ic2Y[ic].yscl * gain);
+    unit = "V";
+
+    if( vmax < 0.001 ) {
+        y       *= 1e6;
+        vmax    *= 1e6;
+        mean    *= 1e6;
+        stdev   *= 1e6;
+        rms     *= 1e6;
+        unit     = "uV";
+    }
+    else if( vmax < 1.0 ) {
+        y       *= 1e3;
+        vmax    *= 1e3;
+        mean    *= 1e3;
+        stdev   *= 1e3;
+        rms     *= 1e3;
+        unit     = "mV";
+    }
 }
 
 
@@ -813,49 +787,6 @@ void SVGrafsM_Ni::setAudio( int LBR )
 double SVGrafsM_Ni::scalePlotValue( double v, double gain ) const
 {
     return p.ni.range.unityToVolts( (v+1)/2 ) / gain;
-}
-
-
-// Call this only for analog channels!
-//
-void SVGrafsM_Ni::computeGraphMouseOverVars(
-    int         ic,
-    double      &y,
-    double      &mean,
-    double      &stdev,
-    double      &rms,
-    const char* &unit ) const
-{
-    const GraphStats    &stat = ic2stat[ic];
-
-    double  gain = p.ni.chanGain( ic ),
-            vmax;
-
-    y       = scalePlotValue( y, gain );
-
-    drawMtx.lock();
-    mean    = scalePlotValue( stat.mean(), gain );
-    stdev   = scalePlotValue( stat.stdDev(), gain );
-    rms     = scalePlotValue( stat.rms(), gain );
-    drawMtx.unlock();
-
-    vmax = p.ni.range.rmax / (ic2Y[ic].yscl * gain);
-    unit = "V";
-
-    if( vmax < 0.001 ) {
-        y       *= 1e6;
-        mean    *= 1e6;
-        stdev   *= 1e6;
-        rms     *= 1e6;
-        unit     = "uV";
-    }
-    else if( vmax < 1.0 ) {
-        y       *= 1e3;
-        mean    *= 1e3;
-        stdev   *= 1e3;
-        rms     *= 1e3;
-        unit     = "mV";
-    }
 }
 
 

@@ -69,7 +69,7 @@ public:
     void graphSetsImChanMap( const QString &cmFile, int ip );
     void graphSetsObChanMap( const QString &cmFile, int ip );
     void graphSetsNiChanMap( const QString &cmFile );
-    void graphSetsImSaveStr( const QString &saveStr, int ip, bool lfPairChk );
+    void graphSetsImSaveStr( const QString &saveStr, int ip, bool lfPairChk, bool exclBad );
     void graphSetsObSaveStr( const QString &saveStr, int ip );
     void graphSetsNiSaveStr( const QString &saveStr );
     void graphSetsImSaveBit( int chan, bool setOn, int ip );
@@ -95,7 +95,13 @@ public:
     void syncNiDevChanged()
         {syncTab->syncSourceCBChanged();}
 
-    bool validIMROTbl( QString &err, CimCfg::PrbEach &E, int ip, bool srCheck ) const;
+    bool validIMROTbl(
+        QString         &err,
+        CimCfg::PrbEach &E,
+        int             ip,
+        bool            srChk,
+        bool            isSvy,
+        bool            warn ) const;
     bool validImMaps( QString &err, CimCfg::PrbEach &E, int ip ) const;
     bool validDataDir( QString &err ) const;
     bool diskParamsToQ( QString &err, DAQ::Params &q ) const;
@@ -106,6 +112,7 @@ public slots:
     QString cmdSrvGetsSaveChansNi() const;
     QString cmdSrvGetsParamStr( int type, int ip ) const;
     QString cmdSrvSetsParamStr( const QString &paramString, int type, int ip );
+    QString cmdSrvSelectsDevices( const QString &devstring, int errlvl );
 
     void initUsing_im_ob();
     void initUsing_ni();

@@ -19,8 +19,9 @@ MGraphY::MGraphY()
 {
     yscl        = 1.0;
     usrChan     = 0;
-    iclr        = 0;
     anaclr      = -1;
+    iclr        = 0;
+    rhsLabel    = 0;
     drawBinMax  = false;
     isDigType   = false;
 }
@@ -221,7 +222,7 @@ void MGraphX::setYSelByUsrChan( int usrChan )
     if( usrChan < 0 )
         return;
 
-    for( int i = 0, n = Y.size(); i < n; ++i ) {
+    for( int i = 0, n = (int)Y.size(); i < n; ++i ) {
 
         if( Y[i]->usrChan == usrChan ) {
             ySel = i;
@@ -275,7 +276,7 @@ bool MGraphX::isXSelVisible() const
 // |    |    |        |
 // B----C  (2,3)----(4,5)
 //
-void MGraphX::getXSelVerts( float v[] ) const
+void MGraphX::getXSelVerts( float *v ) const
 {
     v[0] = v[2] = xSelBegin;
     v[4] = v[6] = xSelEnd;
@@ -460,8 +461,10 @@ void MGraph::initializeGL()
 //
 void MGraph::resizeGL( int w, int h )
 {
-    if( !isValid() )
-        return;
+    // Only called by OpenGL
+    //
+    // if( !isValid() )
+    //     return;
 
     glMatrixMode( GL_PROJECTION );
     glLoadIdentity();
@@ -499,7 +502,7 @@ void MGraph::paintGL()
     drawEvents();
     drawGrid();
 
-    int span = X->verts.size();
+    int span = (int)X->verts.size();
 
     if( span > 1 && X->Y.size() ) {
 
@@ -529,7 +532,7 @@ void MGraph::mouseMoveEvent( QMouseEvent *evt )
 {
     int ny;
 
-    if( X && (ny = X->Y.size()) ) {
+    if( X && (ny = (int)X->Y.size()) ) {
 
         double  x, y;
         int     iy = evtCoords( x, y, evt, ny );
@@ -546,7 +549,7 @@ void MGraph::mousePressEvent( QMouseEvent *evt )
 {
     int ny;
 
-    if( X && (ny = X->Y.size()) ) {
+    if( X && (ny = (int)X->Y.size()) ) {
 
         double  x, y;
         int     iy = evtCoords( x, y, evt, ny );
@@ -583,7 +586,7 @@ void MGraph::mouseDoubleClickEvent( QMouseEvent *evt )
 {
     int ny;
 
-    if( X && (ny = X->Y.size()) && (evt->buttons() & Qt::LeftButton) ) {
+    if( X && (ny = (int)X->Y.size()) && (evt->buttons() & Qt::LeftButton) ) {
 
         double  x, y;
         int     iy = evtCoords( x, y, evt, ny );
@@ -671,7 +674,7 @@ void MGraph::drawBaselines()
     int     clipHgt = height();
     float   yscl    = 2.0f / clipHgt;
 
-    for( int iy = 0, ny = X->Y.size(); iy < ny; ++iy ) {
+    for( int iy = 0, ny = (int)X->Y.size(); iy < ny; ++iy ) {
 
         if( X->Y[iy]->isDigType )
             continue;
@@ -780,15 +783,16 @@ void MGraph::drawLabels()
 
     QFontMetrics    FM( font );
     int             clipHgt = height(),
-                    right   = width() - 4,
+                    right   = width(),
+                    rhsW    = FM.boundingRect( 'M' ).width() + 4,
                     ftHt    = FM.boundingRect( 'A' ).height(),
                     fontMid = ftHt / 2 - X->clipTop;
     float           offset  = (X->ypxPerGrf > 2.25f * ftHt ? 0.25f : 0.5f);
 
-    for( int iy = 0, ny = X->Y.size(); iy < ny; ++iy ) {
+    for( int iy = 0, ny = (int)X->Y.size(); iy < ny; ++iy ) {
 
         bool    isL = !X->Y[iy]->lhsLabel.isEmpty(),
-                isR = !X->Y[iy]->rhsLabel.isEmpty();
+                isR =  X->Y[iy]->rhsLabel != 0;
 
         if( !(isL || isR) )
             continue;
@@ -798,22 +802,20 @@ void MGraph::drawLabels()
         if( y_base < 0 || y_base > clipHgt )
             continue;
 
-        if( isL ) {
+        if( isL )
+            renderTextWin( 4, y_base, X->Y[iy]->lhsLabel, font );
 
-            renderTextWin(
-                4,
-                y_base,
-                X->Y[iy]->lhsLabel, font );
+        if( X->Y[iy]->rhsLabel & rhsSave )
+            renderTextWin( right -   rhsW, y_base, "S", font );
+        if( X->Y[iy]->rhsLabel & rhsAudio )
+            renderTextWin( right - 2*rhsW, y_base, "A", font );
+        if( X->Y[iy]->rhsLabel & rhsBlue ) {
+            renderTextWin( right - 3*rhsW,
+                y_base, (X->Y[iy]->rhsLabel & rhsLocase ? "b" : "B"), font );
         }
-
-        if( isR ) {
-
-            renderTextWin(
-                right
-                    - X->Y[iy]->rhsLabel.size()
-                    * FM.boundingRect( 'S' ).width(),
-                y_base,
-                X->Y[iy]->rhsLabel, font );
+        if( X->Y[iy]->rhsLabel & rhsRed ) {
+            renderTextWin( right - 3*rhsW - (X->Y[iy]->rhsLabel & rhsBlue ? rhsW/2 : 0),
+                y_base, (X->Y[iy]->rhsLabel & rhsLocase ? "r" : "R"), font );
         }
     }
 
@@ -952,7 +954,7 @@ void MGraph::drawEvents()
     QMutexLocker    ml( &X->spanMtx );
 
     for( int clr = 0; clr < 4; ++clr )
-        sum += (nEv[clr] = X->evQ[clr].size());
+        sum += (nEv[clr] = (int)X->evQ[clr].size());
 
     if( !sum )
         return;
@@ -1178,7 +1180,7 @@ void MGraph::drawPointsMain()
 // Loop
 // ----
 
-    int ny      = X->Y.size(),
+    int ny      = (int)X->Y.size(),
         clipHgt = height();
 
     for( int iy = 0; iy < ny; ++iy ) {
@@ -1550,7 +1552,7 @@ void MGScroll::scrollTo( int y )
 
 void MGScroll::adjustLayout()
 {
-    int ny = theX->Y.size(),
+    int ny = (int)theX->Y.size(),
         vh = viewport()->height(),
         gh;
 

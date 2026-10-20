@@ -208,7 +208,7 @@ bool IMROTbl_T3020base::isConnectedSame( const IMROTbl *rhs ) const
 }
 
 
-// Pattern: (type,nchan)(chn shnk bank refid elec)()()...
+// Pattern: (pn,nchan)(chn shnk bank refid elec)()()...
 //
 QString IMROTbl_T3020base::toString() const
 {
@@ -216,7 +216,7 @@ QString IMROTbl_T3020base::toString() const
     QTextStream ts( &s, QIODevice::WriteOnly );
     int         n = nChan();
 
-    ts << "(" << type << "," << n << ")";
+    ts << "(" << pn << "," << n << ")";
 
     for( int i = 0; i < n; ++i )
         ts << e[i].toString( i );
@@ -225,7 +225,7 @@ QString IMROTbl_T3020base::toString() const
 }
 
 
-// Pattern: (type,nchan)(chn shnk bank refid elec)()()...
+// Pattern: (pn,nchan)(chn shnk bank refid elec)()()...
 //
 // Return true if file type compatible.
 //
@@ -244,18 +244,26 @@ bool IMROTbl_T3020base::fromString( QString *msg, const QString &s )
 
     if( hl.size() != 2 ) {
         if( msg )
-            *msg = "Wrong imro header format [should be (type,nchan)]";
+            *msg = "Wrong imro header format [should be (pn,nchan)]";
         return false;
     }
 
-    int type = hl[0].toInt();
+    bool    type_ok;
 
-    if( type != typeConst() ) {
-        if( msg ) {
-            *msg = QString("Wrong imro type[%1] for probe type[%2]")
-                    .arg( type ).arg( typeConst() );
+    if( hl[0].toInt( &type_ok ) == typeConst() && type_ok )
+        ;
+    else {
+        int type;
+        type_ok = pnToType( type, hl[0].trimmed() );
+
+        if( !type_ok || type != typeConst() ) {
+            if( msg ) {
+                *msg =
+                QString("Wrong imro header id[%1] for probe pn[%2]")
+                .arg( hl[0].trimmed() ).arg( pn );
+            }
+            return false;
         }
-        return false;
     }
 
 // Entries
@@ -513,11 +521,11 @@ bool IMROTbl_T3020base::edit_Attr_canonical() const
 
 void IMROTbl_T3020base::edit_exclude_1( tImroSites vX, const IMRO_Site &s ) const
 {
-    T3020Key    K = s2k[s];
+    const T3020Key  K = s2k[s];
 
     QMap<T3020Key,IMRO_Site>::const_iterator
-        it  = k2s.find( T3020Key( K.c, 0, 0 ) ),
-        end = k2s.end();
+        it  = k2s.constFind( T3020Key( K.c, 0, 0 ) ),
+        end = k2s.constEnd();
 
 // For this mapping:
 // If there is no (shank,bank)=(0,0) entry, then there is also no (0,1).
@@ -553,7 +561,7 @@ void IMROTbl_T3020base::edit_ROI2tbl( tconstImroROIs vR, const IMRO_Attr &A )
     if( joinTips )
         refIdx = 2;
 
-    for( int ib = 0, nb = vR.size(); ib < nb; ++ib ) {
+    for( int ib = 0, nb = (int)vR.size(); ib < nb; ++ib ) {
 
         const IMRO_ROI  &B = vR[ib];
 

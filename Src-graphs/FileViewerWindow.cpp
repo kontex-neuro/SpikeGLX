@@ -42,10 +42,12 @@
 #include <QDoubleSpinBox>
 #include <QPixmap>
 #include <QCursor>
+#include <QDir>
 #include <QRegularExpression>
 #include <QSettings>
-#include <QMessageBox>
 #include <QThread>
+#include <QMessageBox>
+#include <QProgressDialog>
 
 #include <math.h>
 
@@ -65,7 +67,7 @@ void DataSource::set_df( DataFile *df )
     this->df = df;
 
     f.setFileName( df->binFileName() );
-    f.open( QIODevice::ReadOnly );
+    (void)f.open( QIODevice::ReadOnly );
 
     flen    = df->sampCount();
     nC      = df->numChans();
@@ -104,7 +106,7 @@ void DataSource::set_df( DataFile *df )
     this->df = df;
 
     f.setFileName( df->binFileName() );
-    f.open( QIODevice::ReadOnly );
+    (void)f.open( QIODevice::ReadOnly );
 
     flen    = df->sampCount();
     nC      = df->numChans();
@@ -237,7 +239,7 @@ void DataSource::set_df( DataFile *df )
     this->df = df;
 
     f.setFileName( df->binFileName() );
-    f.open( QIODevice::ReadOnly );
+    (void)f.open( QIODevice::ReadOnly );
 
     flen        = df->sampCount();
     nC          = df->numChans();
@@ -371,7 +373,7 @@ void FileViewerWindow::SaveAll::loadSettings( QSettings &S, double minSpan )
     fOffset         = 0;
     xSpan           = S.value( "xSpan", 4.0 ).toDouble();
     ySclAux         = S.value( "ySclAux", 1.0 ).toDouble();
-    nDivs           = S.value( "nDivs", 4 ).toInt();
+    nDivs           = 1;    // S.value( "nDivs", 4 ).toInt();
     sortUserOrder   = S.value( "sortUserOrder", false ).toBool();
     manualUpdate    = S.value( "manualUpdate", false ).toBool();
     S.endGroup();
@@ -410,7 +412,7 @@ void FileViewerWindow::SaveIm::loadSettings( QSettings &S )
     yPixLf      = S.value( "yPixLf", 100 ).toInt();
     bandSel     = S.value( "bandSel", 0 ).toInt();
     sAveSel     = S.value( "sAveSel", 0 ).toInt();
-    binMax      = S.value( "binMax", 0 ).toInt();
+    binMax      = S.value( "binMax", 1 ).toInt();
     tnChkOnAp   = S.value( "tnChkOnAp", true ).toBool();
     tnChkOnLf   = S.value( "tnChkOnLf", true ).toBool();
     S.endGroup();
@@ -446,11 +448,14 @@ void FileViewerWindow::SaveIm::saveSettings( QSettings &S, int fType ) const
 void FileViewerWindow::SaveOb::loadSettings( QSettings &S )
 {
     S.beginGroup( "FileViewer_Obx" );
-    yPix    = S.value( "yPix", 100 ).toInt();
-    txChkOn = S.value( "txChkOn", false ).toBool();
+    yPix     = S.value( "yPix", 100 ).toInt();
+    binMax   = S.value( "binMax", 0 ).toInt();
+    magChkOn = S.value( "magChkOn", true ).toBool();
+    txChkOn  = S.value( "txChkOn", false ).toBool();
     S.endGroup();
 
-    yPix = qMax( yPix, 4 );
+    yPix   = qMax( yPix, 4 );
+    binMax = qMin( binMax, 3 );
 }
 
 
@@ -458,6 +463,8 @@ void FileViewerWindow::SaveOb::saveSettings( QSettings &S ) const
 {
     S.beginGroup( "FileViewer_Obx" );
     S.setValue( "yPix", qMax( yPix, 4 ) );
+    S.setValue( "binMax", binMax );
+    S.setValue( "magChkOn", magChkOn );
     S.setValue( "txChkOn", txChkOn );
     S.endGroup();
 }
@@ -466,13 +473,14 @@ void FileViewerWindow::SaveOb::saveSettings( QSettings &S ) const
 void FileViewerWindow::SaveNi::loadSettings( QSettings &S )
 {
     S.beginGroup( "FileViewer_Nidq" );
-    ySclNeu = S.value( "ySclNeu", 1.0 ).toDouble();
-    yPix    = S.value( "yPix", 100 ).toInt();
-    bandSel = S.value( "bandSel", 0 ).toInt();
-    sAveSel = S.value( "sAveSel", 0 ).toInt();
-    binMax  = S.value( "binMax", 0 ).toInt();
-    tnChkOn = S.value( "tnChkOn", true ).toBool();
-    txChkOn = S.value( "txChkOn", false ).toBool();
+    ySclNeu  = S.value( "ySclNeu", 1.0 ).toDouble();
+    yPix     = S.value( "yPix", 100 ).toInt();
+    bandSel  = S.value( "bandSel", 0 ).toInt();
+    sAveSel  = S.value( "sAveSel", 0 ).toInt();
+    binMax   = S.value( "binMax", 0 ).toInt();
+    magChkOn = S.value( "magChkOn", true ).toBool();
+    tnChkOn  = S.value( "tnChkOn", true ).toBool();
+    txChkOn  = S.value( "txChkOn", false ).toBool();
     S.endGroup();
 
     yPix   = qMax( yPix, 4 );
@@ -488,6 +496,7 @@ void FileViewerWindow::SaveNi::saveSettings( QSettings &S ) const
     S.setValue( "bandSel", bandSel );
     S.setValue( "sAveSel", sAveSel );
     S.setValue( "binMax", binMax );
+    S.setValue( "magChkOn", magChkOn );
     S.setValue( "tnChkOn", tnChkOn );
     S.setValue( "txChkOn", txChkOn );
     S.endGroup();
@@ -617,9 +626,8 @@ FileViewerWindow::FileViewerWindow()
         didLayout(false), sortingDisabled(false),
         selDrag(false), zoomDrag(false)
 {
-    initDataIndepStuff();
-
     setAttribute( Qt::WA_DeleteOnClose, false );
+    initDataIndepStuff();
     show();
 }
 
@@ -634,6 +642,11 @@ FileViewerWindow::~FileViewerWindow()
 
     if( shankMap )
         delete shankMap;
+
+#ifdef Q_OS_LINUX
+    if( shankCtl )
+        delete shankCtl;
+#endif
 
     if( hipass )
         delete hipass;
@@ -707,6 +720,7 @@ bool FileViewerWindow::viewFile( QString &error, const QString &fname )
     grfVisBits.fill( true, nG );
 
     initGraphs();
+    magSaveRestore( false );
 
     tbBandSelChanged( tbGetBandSel(), false );
     sAveTable( tbGetSAveSel() );
@@ -764,6 +778,19 @@ bool FileViewerWindow::viewFile( QString &error, const QString &fname )
             car.setSU( shankMap );
     }
 
+    foreach( QMenu* m, menuBar()->findChildren<QMenu*>() ) {
+        if( m->title() == "&File" ) {
+            foreach( QAction* a, m->actions() ) {
+                if( a->text() == "Export &Survey" ) {
+                    a->setEnabled( fType <= fvLF && SVY.nmaps > 1 );
+                    goto svy_menu_set;
+                }
+            }
+        }
+    }
+
+svy_menu_set:
+
 // ---------------
 // Initialize view
 // ---------------
@@ -810,8 +837,8 @@ done_disable_mapping:;
 
 QString FileViewerWindow::file() const
 {
-    if( df && df->isOpen() )
-        return df->binFileName();
+    if( df && df->isOpenForRead() )
+        return df->inBinFileName();
 
     return QString();
 }
@@ -855,8 +882,10 @@ void FileViewerWindow::svyInit()
     sh2bkMax.clear();
 
     if( isSvy() ) {
-        foreach( const SvySBTT &E, SVY.e )
+        for( int i = 0, n = (int)SVY.e.size(); i < n; ++i ) {
+           const SvySBTT &E = SVY.e[i];
            sh2bkMax[E.s] = E.b;
+        }
     }
 }
 
@@ -864,7 +893,7 @@ void FileViewerWindow::svyInit()
 int FileViewerWindow::svyS2Bmax( int is ) const
 {
     QMap<int,int>::const_iterator
-    it  = sh2bkMax.begin(),
+    it  = sh2bkMax.find( is ),
     end = sh2bkMax.end();
 
     return (it != end && it.key() == is ? it.value() : -1);
@@ -919,9 +948,9 @@ const double* FileViewerWindow::svyAllBanks(
     double              *d = &D[0];
 
     switch( what ) {
-        case 0: S = &svySpikes; break;
-        case 1: S = &svyAPPkPk; break;
-        case 2: S = &svyLFPkPk;
+        case 0:          S = &svySpikes; break;
+        case 1:          S = &svyAPPkPk; break;
+        default /* 2 */: S = &svyLFPkPk;
     }
 
     S->clear();
@@ -1017,6 +1046,261 @@ const double* FileViewerWindow::svyAllBanks(
         delete m;
 
     return &S->at( 0 );
+}
+
+
+// Original run folder:             SvyPrb_datetime_g0
+// - Within, new top:               SvyPrb_datetime_segs
+// - Within top, new run folders:   SvyPrb_datetime_segi_g0
+//
+// - For each segment, update these via Datafile::export:
+// + fileName
+// + fileSHA1
+// + fileSizeBytes
+// + fileTimeSecs
+//
+// Update explicitly:
+// + firstSample
+// + svySegStartSecs
+// + imroFile       (clear)
+// + ~imroTbl
+// + ~snsChanMap
+// + ~snsGeomMap
+// + ~snsShankMap   (if already present)
+// + ~svySBTT       (delete)
+//
+void FileViewerWindow::svyMenuExportHandler() const
+{
+    QGuiApplication::setOverrideCursor( QCursor(Qt::WaitCursor) );
+
+// ---------------
+// Progress dialog
+// ---------------
+
+    QProgressDialog progress(
+        QString("Exporting %1 segments...").arg( SVY.nmaps ),
+        "Abort", 0, SVY.nmaps, (QWidget*)(this) );
+
+    progress.setWindowFlags( progress.windowFlags()
+        & ~(Qt::WindowContextHelpButtonHint
+            | Qt::WindowCloseButtonHint) );
+
+    progress.setWindowModality( Qt::WindowModal );
+    progress.setMinimumDuration( 0 );
+
+    guiBreathe();
+    guiBreathe();
+    guiBreathe();
+
+// --------------
+// Export indices
+// --------------
+
+    QVector<uint>   indicesOfSrcChans;
+    Subset::defaultVec( indicesOfSrcChans, df->numChans() );
+
+// ----
+// IMRO
+// ----
+
+    IMROTbl *R = NULL;
+
+    if( fType <= fvLF ) {
+        R = IMROTbl::alloc( df->getParam( "imDatPrb_pn" ).toString() );
+        R->fromString( NULL, df->getParam( "~imroTbl" ).toString() );
+    }
+
+// ------
+// Consts
+// ------
+
+    qint64      chunk0      = int(0.02 * df->samplingRateHz());
+    QBitArray   BA          = QBitArray();
+    int         lfOffset    = 0;
+
+    if( fType == fvLF )
+        lfOffset = int(1.5 * df->samplingRateHz());
+
+// --------------
+// Create top dir
+// --------------
+
+    DFRunTag    runTag( df->inBinFileName() );
+    QString     err,
+                runName = runTag.runName,
+                top     = QString("%1%2_segs/")
+                            .arg( runTag.runDir )
+                            .arg( runName );
+    if( !QDir( top ).exists() && !QDir().mkdir( top ) ) {
+        err = QString("Can't create survey export dir [%1].").arg( top );
+        goto exit;
+    }
+
+// ----
+// Loop
+// ----
+
+    for( int im = 0; im < SVY.nmaps; ++im ) {
+
+        if( progress.wasCanceled() )
+            break;
+
+        const SvySBTT   &M = SVY.e[im];
+        DataFile        *out;
+        QString         rundir,
+                        suffix,
+                        fname;
+
+        // -----------------
+        // Create run folder
+        // -----------------
+
+        runTag.runName = QString("%1_seg%2").arg( runName ).arg( im );
+
+        rundir = QString("%1%2_g0/").arg( top ).arg( runTag.runName );
+
+        if( !QDir( rundir ).exists() && !QDir().mkdir( rundir ) ) {
+            err = QString("Can't create survey export dir [%1].").arg( rundir );
+            goto exit;
+        }
+
+        // ------------------
+        // Create output file
+        // ------------------
+
+        if( fType == fvAP )
+            out = new DataFileIMAP( df->streamip() );
+        else
+            out = new DataFileIMLF( df->streamip() );
+
+        switch( fType ) {
+            case fvAP: suffix = "ap.bin"; break;
+            case fvLF: suffix = "lf.bin"; break;
+            default:   suffix = "bin"; break;
+        }
+
+        fname = QString("%1%2")
+                    .arg( rundir )
+                    .arg( runTag.brevname( fType, df->streamip(), suffix ) );
+
+        if( !out->openForExport( *df, fname, indicesOfSrcChans ) ) {
+            err = "Could not open export file for write.";
+            goto exit;
+        }
+
+        out->setAsyncWriting( false );
+
+        // --------------------
+        // Metadata adjustments
+        // --------------------
+
+        out->setFirstSample( df->firstCt() + M.t2 + lfOffset );
+
+        if( fType <= fvLF ) {
+
+            out->setParam( "svySegStartSecs",
+                    (M.t2 + lfOffset) / df->samplingRateHz() );
+
+            R->fillShankAndBank( M.s, M.b );
+            out->setParam( "imroFile", "" );
+            out->setParam( "~imroTbl", R->toString() );
+            out->delParam( "~svySBTT" );
+
+            ChanMapIM   CM;
+            QBitArray   bandBits;
+            CM.setImroOrder( R );
+            Subset::vec2Bits( bandBits, df->fileChans() );
+            out->setParam( "~snsChanMap", CM.toString( bandBits ) );
+
+            GeomMap GM;
+            R->toGeomMap_snsFileChans( GM, df->fileChans(),
+                (fType == fvAP ? 0 : R->nAP()) );
+            for( int i = 0, n = (int)shankMap->e.size(); i < n; ++i )
+                GM.e[i].u = shankMap->e[i].u;
+            out->setParam( "~snsGeomMap", GM.toString() );
+
+            if( df->getParam( "~snsShankMap" ).isValid() ) {
+                ShankMap    SM;
+                R->toShankMap_hwr( SM );
+                for( int i = 0, n = (int)shankMap->e.size(); i < n; ++i )
+                    SM.e[i].u = shankMap->e[i].u;
+                out->setParam( "~snsShankMap", SM.toString() );
+            }
+        }
+
+        // ---------
+        // Write bin
+        // ---------
+
+        {
+            qint64  f0  = M.t2 + lfOffset,
+                    rem = (im+1 < SVY.nmaps ? SVY.e[im+1].t1 : df->sampCount()) - f0;
+            vec_i16 data;
+
+            for(;;) {
+
+                if( !rem )
+                    break;
+
+                qint64  nread;
+                int     nsmp = qMin( chunk0, rem );
+
+                nread = df->readSamps( data, f0, nsmp, BA );
+
+                if( nread <= 0 )
+                    break;
+
+                f0  += nread;
+                rem -= nread;
+
+                if( !out->writeAndInvalSamps( data ) ) {
+                    err = QString("Error writing survey file %1 of %2.")
+                            .arg( im ).arg( SVY.nmaps );
+                    break;
+                }
+            }
+        }
+
+        // ---------
+        // File done
+        // ---------
+
+        out->closeAndFinalize( true );
+        delete out;
+
+        if( !err.isEmpty() )
+            break;
+
+        progress.setValue( im + 1 );
+
+        if( !im )
+            QGuiApplication::restoreOverrideCursor();
+
+        guiBreathe();
+        guiBreathe();
+        guiBreathe();
+    }
+
+// -----------
+// Export done
+// -----------
+
+exit:
+    progress.setValue( SVY.nmaps );
+    QGuiApplication::restoreOverrideCursor();
+
+    if( R )
+        delete R;
+
+    if( !err.isEmpty() ) {
+        Error() << err;
+        QMessageBox::critical( (QWidget*)(this),
+            "Export Survey Error", err );
+    }
+    else {
+        QMessageBox::information( (QWidget*)(this),
+            "Export Complete", "Export completed successfully." );
+    }
 }
 
 
@@ -1134,13 +1418,39 @@ void FileViewerWindow::tbSetYScale( double d )
 
     updateNDivText();
 
-#if 1
-// new
+    QCheckBox   *C = findChild<QCheckBox*>( "applyall" );
+
+    if( C ) {
+        bool    b = C->isChecked();
+        switch( fType ) {
+            case fvOB: sav.ob.magChkOn = b; break;
+            case fvNI: sav.ni.magChkOn = b; break;
+            default: break;
+        }
+        if( !b ) {
+            saveSettings();
+            mscroll->theM->update();
+            return;
+        }
+    }
+
     tbApplyAll();
-#else
-// old
-    mscroll->theM->update();
-#endif
+}
+
+
+void FileViewerWindow::tbSetMagChk()
+{
+    QCheckBox   *C = findChild<QCheckBox*>( "applyall" );
+
+    if( C ) {
+        bool b = C->isChecked();
+        switch( fType ) {
+            case fvOB: sav.ob.magChkOn = b; break;
+            case fvNI: sav.ni.magChkOn = b; break;
+            default: return;
+        }
+        saveSettings();
+    }
 }
 
 
@@ -1259,6 +1569,7 @@ void FileViewerWindow::tbBinMaxChanged( int sel )
 {
     switch( fType ) {
         case fvAP: sav.im.binMax = sel; break;
+        case fvOB: sav.ob.binMax = sel; break;
         case fvNI: sav.ni.binMax = sel; break;
         default:   return;
     }
@@ -1305,7 +1616,7 @@ void FileViewerWindow::tbApplyAll()
     if( type < 2 )
         saveSettings();
 
-    for( int ig = 0, nG = grfParams.size(); ig < nG; ++ig ) {
+    for( int ig = 0, nG = (int)grfParams.size(); ig < nG; ++ig ) {
 
         if( ig != igSelected && grfY[ig].usrType == type ) {
 
@@ -1329,7 +1640,7 @@ static Ui::FVW_MapDialog*   mapUI;
 
 void FileViewerWindow::cmDefaultBut()
 {
-    int ne = chanMap->e.size();
+    int ne = (int)chanMap->e.size();
 
     for( int i = 0; i < ne; ++i )
         chanMap->e[i].order = i;
@@ -1359,7 +1670,7 @@ void FileViewerWindow::cmApplyBut()
     QMap<int,int>       nam2Idx;
     QMap<int,int>       ord2Idx;
     QRegularExpression  re(";(\\d+)");
-    int                 ne = chanMap->e.size();
+    int                 ne = (int)chanMap->e.size();
 
     for( int i = 0; i < ne; ++i ) {
 
@@ -1500,9 +1811,10 @@ void FileViewerWindow::editSave( QString sInit )
 
     SaveChansCtl    SV( this, E, df->streamip() );
     QString         saveStr = sInit;
-    bool            lfPair  = false;
+    bool            lfPair  = false,
+                    exclBad = false;
 
-    if( SV.edit( saveStr, lfPair ) )
+    if( SV.edit( saveStr, lfPair, exclBad ) )
         shankCtl->setStatus( "Save chans string copied to clipboard" );
 }
 
@@ -1552,110 +1864,7 @@ void FileViewerWindow::externSelectChan( int ig )
 
 void FileViewerWindow::file_Link()
 {
-    FVLinkRec   L;
-
-    if( !linkShowDialog( L ) )
-        return;
-
-    QGuiApplication::setOverrideCursor( QCursor(Qt::WaitCursor) );
-
-    linkStaticSave();
-
-// -----
-// Close
-// -----
-
-    if( L.close ) {
-
-        std::vector<FileViewerWindow*>  vClose;
-
-        for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
-
-            FVOpen  &W = vOpen[iw];
-
-            if( W.runTag == L.runTag ) {
-
-                switch( W.fvw->fType ) {
-                    case fvAP:
-                        if( !L.apBits.testBit( W.fvw->df->streamip() ) )
-                            vClose.push_back( W.fvw );
-                        break;
-                    case fvLF:
-                        if( !L.lfBits.testBit( W.fvw->df->streamip() ) )
-                            vClose.push_back( W.fvw );
-                        break;
-                    case fvOB:
-                        if( !L.obBits.testBit( W.fvw->df->streamip() ) )
-                            vClose.push_back( W.fvw );
-                        break;
-                    case fvNI:
-                        if( !L.openNI )
-                            vClose.push_back( W.fvw );
-                        break;
-                }
-            }
-            else
-                vClose.push_back( W.fvw );
-        }
-
-        for( int ic = 0, nc = vClose.size(); ic < nc; ++ic )
-            vClose[ic]->close();
-    }
-
-// -------------
-// Open selected
-// -------------
-
-    QPoint  corner( 0, 0 );
-
-    L.runTag.load_mip2ip1();
-
-    for( int ib = 0, nb = L.apBits.size(); ib < nb; ++ib ) {
-        if( L.apBits.testBit( ib ) &&
-            (L.runTag.mip2ip1.isEmpty() ||
-             L.runTag.mip2ip1.contains( ib )) ) {
-
-            if( !linkFindName( L.runTag, ib, 0 ) )
-                linkOpenName( L.runTag, ib, 0, corner );
-        }
-    }
-
-    for( int ib = 0, nb = L.lfBits.size(); ib < nb; ++ib ) {
-        if( L.lfBits.testBit( ib ) &&
-            (L.runTag.mip2ip1.isEmpty() ||
-             L.runTag.mip2ip1.contains( ib )) ) {
-
-            if( !linkFindName( L.runTag, ib, 1 ) )
-                linkOpenName( L.runTag, ib, 1, corner );
-        }
-    }
-
-    for( int ib = 0, nb = L.obBits.size(); ib < nb; ++ib ) {
-        if( L.obBits.testBit( ib ) ) {
-            if( !linkFindName( L.runTag, ib, 2 ) )
-                linkOpenName( L.runTag, ib, 2, corner );
-        }
-    }
-
-    if( L.openNI ) {
-        if( !linkFindName( L.runTag, -1, 3 ) )
-            linkOpenName( L.runTag, -1, 3, corner );
-    }
-
-// ----
-// Tile
-// ----
-
-    if( L.tile )
-        linkTile( L );
-
-// ----
-// Link
-// ----
-
-    linkStaticRestore( L.runTag );
-
-    QGuiApplication::restoreOverrideCursor();
+    linkMenuHandler();
 }
 
 
@@ -1678,6 +1887,12 @@ void FileViewerWindow::file_Export()
     exportCtl->initGrfRange( grfVisBits, igSelected );
     exportCtl->initSmpRange( dragL, dragR );
     exportCtl->showExportDlg( this );
+}
+
+
+void FileViewerWindow::file_ExportSurvey()
+{
+    svyMenuExportHandler();
 }
 
 
@@ -1820,7 +2035,7 @@ void FileViewerWindow::file_Notes()
             | Qt::WindowCloseButtonHint) );
 
     ui.setupUi( &dlg );
-    ui.notesTE->setFocusPolicy(Qt::NoFocus);
+    ui.notesTE->setFocusPolicy( Qt::NoFocus );
     ui.notesTE->setReadOnly( true );
 
     QString notes = df->notes();
@@ -1836,11 +2051,46 @@ void FileViewerWindow::file_Notes()
 
 void FileViewerWindow::file_Meta()
 {
-    if( df ) {
-        QDesktopServices::openUrl(
-            QUrl::fromUserInput( df->metaFileName() )
-        );
+    if( !df )
+        return;
+
+#ifdef Q_OS_WIN
+
+    QDesktopServices::openUrl(
+        QUrl::fromUserInput( df->metaFileName() )
+    );
+
+#elif defined(Q_OS_LINUX)
+
+    QDialog             dlg;
+    Ui::FVW_NotesDialog ui;
+
+    dlg.setWindowFlags( dlg.windowFlags()
+        & ~(Qt::WindowContextHelpButtonHint
+            | Qt::WindowCloseButtonHint) );
+
+    ui.setupUi( &dlg );
+    ui.addBut->hide();
+    ui.notesTE->setFocusPolicy( Qt::NoFocus );
+    ui.notesTE->setReadOnly( true );
+    dlg.setWindowTitle( "Metadata" );
+
+    KVParams    kvp;
+    if( !kvp.fromMetaFile( df->metaFileName() ) ) {
+        ui.notesTE->setText(
+            QString("Corrupt metafile '%1'.").arg( df->metaFileName() ) );
+        return;
     }
+
+    QString meta = kvp.toString();
+    if( meta.isEmpty() )
+        ui.notesTE->setText( "-- No metadata --" );
+    else
+        ui.notesTE->setText( meta );
+
+    dlg.exec();
+
+#endif
 }
 
 
@@ -1850,7 +2100,7 @@ void FileViewerWindow::channels_ShowAll()
 
     igMaximized = -1;
 
-    int nG = grfY.size();
+    int nG = (int)grfY.size();
 
     grfVisBits.fill( true, nG );
 
@@ -1872,7 +2122,7 @@ void FileViewerWindow::channels_HideAll()
 
     igMaximized = -1;
 
-    int nG = grfY.size();
+    int nG = (int)grfY.size();
 
     grfVisBits.fill( false, nG );
 
@@ -1900,7 +2150,7 @@ void FileViewerWindow::channels_Edit()
 // List shown channels
 
     QVector<uint>   chans;
-    int             nG = grfY.size();
+    int             nG = (int)grfY.size();
 
     for( int ig = 0; ig < nG; ++ig ) {
 
@@ -1949,7 +2199,7 @@ void FileViewerWindow::channels_Edit()
                 // true channels, hence, span of ic2ig[], so don't
                 // use ic2ig for this lookup.
 
-                int ig = ig2ic.indexOf( chans[ic] );
+                int ig = ig2ic.indexOf( (int)chans[ic] );
 
                 if( ig >= 0 )
                     grfVisBits.setBit( ig );
@@ -2050,7 +2300,7 @@ void FileViewerWindow::shankmap_Edit()
 
     QVector<uint>   chans;
 
-    for( int ig = 0, nG = grfY.size(); ig < nG; ++ig ) {
+    for( int ig = 0, nG = (int)grfY.size(); ig < nG; ++ig ) {
 
         if( !shankMap->e[ig].u )
             chans.push_back( ig2ic[ig] );
@@ -2089,7 +2339,7 @@ void FileViewerWindow::shankmap_Edit()
             // true channels, hence, span of ic2ig[], so don't
             // use ic2ig for this lookup.
 
-            int ig = ig2ic.indexOf( chans[ic] );
+            int ig = ig2ic.indexOf( (int)chans[ic] );
 
             if( ig >= 0 )
                 shankMap->e[ig].u = 0;
@@ -2112,7 +2362,7 @@ void FileViewerWindow::shankmap_Restore()
 
             ShankMap *SM = df->shankMap( false );
 
-            for( int i = 0, n = SM->e.size(); i < n; ++i )
+            for( int i = 0, n = (int)SM->e.size(); i < n; ++i )
                 shankMap->e[i].u = SM->e[i].u;
 
             delete SM;
@@ -2401,7 +2651,7 @@ void FileViewerWindow::layoutGraphs()
     if( igMaximized > -1 )
         theX->Y.push_back( &grfY[igMaximized] );
     else {
-        for( int is = 0, nG = grfY.size(); is < nG; ++is ) {
+        for( int is = 0, nG = (int)grfY.size(); is < nG; ++is ) {
 
             int ig = order2ig[is];
 
@@ -2478,59 +2728,71 @@ void FileViewerWindow::linkRecvDraw()
 /* Protected ------------------------------------------------------ */
 /* ---------------------------------------------------------------- */
 
-bool FileViewerWindow::eventFilter( QObject *obj, QEvent *e )
+bool FileViewerWindow::eventFilter( QObject *obj, QEvent *event )
 {
-    if( (obj == mscroll || obj == scanGrp->getSliderObj())
-        && e->type() == QEvent::KeyPress ) {
+    if( event->type() == QEvent::KeyPress ) {
 
-        QKeyEvent   *keyEvent   = static_cast<QKeyEvent*>(e);
-        double      newPos      = -1.0; // illegal
-        qint64      pos         = scanGrp->curPos();
+        QKeyEvent   *e = static_cast<QKeyEvent*>(event);
 
-        switch( keyEvent->key() ) {
-            case Qt::Key_Home:
-                newPos = 0;
-                break;
-            case Qt::Key_End:
-                newPos = scanGrp->maxPos();
-                break;
-            case Qt::Key_Left:
-            case Qt::Key_Up:
-                newPos =
-                    qMax( 0.0, pos - sav.all.fArrowKey * nSampsPerGraph() );
-                break;
-            case Qt::Key_Right:
-            case Qt::Key_Down:
-                newPos = pos + sav.all.fArrowKey * nSampsPerGraph();
-                break;
-            case Qt::Key_PageUp:
-                newPos =
-                    qMax( 0.0, pos - sav.all.fPageKey * nSampsPerGraph() );
-                break;
-            case Qt::Key_PageDown:
-                newPos = pos + sav.all.fPageKey * nSampsPerGraph();
-                break;
+        if( e->modifiers() == Qt::ControlModifier ) {
+
+            if( e->key() == Qt::Key_Z ) {
+                mainApp()->act.raiseConsAct->trigger();
+                e->ignore();
+                return true;
+            }
         }
+        else if( obj == mscroll || obj == scanGrp->getSliderObj() ) {
 
-        if( newPos >= 0.0 )
-            return scanGrp->guiSetPos( newPos );
+            double  newPos  = -1.0; // illegal
+            qint64  pos     = scanGrp->curPos();
+
+            switch( e->key() ) {
+                case Qt::Key_Home:
+                    newPos = 0;
+                    break;
+                case Qt::Key_End:
+                    newPos = scanGrp->maxPos();
+                    break;
+                case Qt::Key_Left:
+                case Qt::Key_Up:
+                    newPos =
+                        qMax( 0.0, pos - sav.all.fArrowKey * nSampsPerGraph() );
+                    break;
+                case Qt::Key_Right:
+                case Qt::Key_Down:
+                    newPos = pos + sav.all.fArrowKey * nSampsPerGraph();
+                    break;
+                case Qt::Key_PageUp:
+                    newPos =
+                        qMax( 0.0, pos - sav.all.fPageKey * nSampsPerGraph() );
+                    break;
+                case Qt::Key_PageDown:
+                    newPos = pos + sav.all.fPageKey * nSampsPerGraph();
+                    break;
+            }
+
+            if( newPos >= 0.0 )
+                return scanGrp->guiSetPos( newPos );
+        }
     }
 
-    return QMainWindow::eventFilter( obj, e );
+    return QMainWindow::eventFilter( obj, event );
 }
 
 
-void FileViewerWindow::closeEvent( QCloseEvent *e )
+void FileViewerWindow::closeEvent( QCloseEvent *event )
 {
     if( queryCloseOK() ) {
 
-        QWidget::closeEvent( e );
+        QWidget::closeEvent( event );
 
-        if( e->isAccepted() ) {
+        if( event->isAccepted() ) {
 
             if( shankCtl )
                 shankCtl->close();
 
+            magSaveRestore( true );
             linkRemoveMe();
             mainApp()->modelessClosed( this );
             deleteLater();
@@ -2557,7 +2819,9 @@ void FileViewerWindow::initMenus()
     m = mb->addMenu( "&File" );
     m->addAction( "&Link", QKeySequence( tr("Ctrl+L") ), this, SLOT(file_Link()) );
     m->addAction( "&Unlink", QKeySequence( tr("Ctrl+U") ), this, SLOT(file_Unlink()) );
+    m->addSeparator();
     m->addAction( "&Export...", QKeySequence( tr("Ctrl+E") ), this, SLOT(file_Export()) );
+    m->addAction( "Export &Survey", QKeySequence( tr("Ctrl+S") ), this, SLOT(file_ExportSurvey()) );
     m->addSeparator();
     m->addAction( "Zoom &In...", QKeySequence( tr("Ctrl++") ), this, SLOT(file_ZoomIn()) );
     m->addAction( "Zoom &Out...", QKeySequence( tr("Ctrl+-") ), this, SLOT(file_ZoomOut()) );
@@ -2706,10 +2970,10 @@ bool FileViewerWindow::openFile( QString &error, const QString &fname )
         delete df;
 
     switch( fType ) {
-        case fvAP: df = new DataFileIMAP( ip ); break;
-        case fvLF: df = new DataFileIMLF( ip ); break;
-        case fvOB: df = new DataFileOB( ip ); break;
-        case fvNI: df = new DataFileNI;
+        case fvAP:           df = new DataFileIMAP( ip ); break;
+        case fvLF:           df = new DataFileIMLF( ip ); break;
+        case fvOB:           df = new DataFileOB( ip ); break;
+        default /*  fvNI */: df = new DataFileNI;
     }
 
 // ----------------------------
@@ -2777,7 +3041,7 @@ void FileViewerWindow::killActions()
 {
 // Remove submenus referencing actions
 
-    for( int im = 0, nM = chanSubMenus.size(); im < nM; ++im ) {
+    for( int im = 0, nM = (int)chanSubMenus.size(); im < nM; ++im ) {
 
         QAction *a = chanSubMenus[im]->menuAction();
         channelsMenu->removeAction( a );
@@ -2787,7 +3051,7 @@ void FileViewerWindow::killActions()
 
 // Delete the actions
 
-    for( int ig = 0, nG = grfY.size(); ig < nG; ++ig )
+    for( int ig = 0, nG = (int)grfY.size(); ig < nG; ++ig )
         delete grfActShowHide[ig];
 }
 
@@ -2797,9 +3061,9 @@ void FileViewerWindow::initGraphs()
     const IMROTbl   *R              = df->imro();
     MGraphX         *theX           = mscroll->theX;
     QMenu           *subMenu        = 0;
-    int             nG              = grfY.size(),
+    int             nG              = (int)grfY.size(),
                     igNewSubMenu    = 0,
-                    nAP,
+                    nAP             = 0,
                     maxInt;
 
     switch( fType ) {
@@ -2966,6 +3230,81 @@ void FileViewerWindow::saveSettings() const
 }
 
 
+void FileViewerWindow::magSaveRestore( bool save )
+{
+    if( tbGetMagChkOn() )
+        return;
+
+    QString fname;
+    int     nAna = nAnaChans - nNeurChans;
+
+    if( !nAna )
+        return;
+
+    switch( fType ) {
+        case fvOB:
+            fname = QString("fvw_ob_%1")
+                    .arg( df->getParam("imDatBsc_sn").toString() );
+                    break;
+        case fvNI:
+            fname = QString("fvw_ni_%1")
+                    .arg( df->getParam("niDev1").toString() );
+                    break;
+        default:
+            return;
+    }
+
+    STDSETTINGS( S, fname );
+    S.beginGroup( "Analog_Mags" );
+
+// im type: {0=AP, 1=LF, 2=SY}
+// ob type: {      1=AN, 2=DG}
+// ni type: {0=NU, 1=AN, 2=DG}
+
+    if( save ) {
+
+        QString sMags, m0;
+        bool    diff = false;
+
+        sMags = m0 = QString("%1").arg( grfY[0].yscl );
+
+        for( int ig = 1, nG = (int)grfParams.size(); ig < nG; ++ig ) {
+            if( grfY[ig].usrType == 1 ) {
+                QString m = QString("%1").arg( grfY[ig].yscl );
+                sMags += " " + m;
+                if( m != m0 )
+                    diff = true;
+            }
+        }
+
+        if( diff ) {
+            S.setValue( "nMags", nAna );
+            S.setValue( "sMags", sMags.trimmed() );
+        }
+    }
+    else {
+        QString sMags;
+        int     nMags = S.value( "nMags", 0 ).toInt();
+
+        if( nMags == nAna ) {
+            sMags = S.value( "sMags", "" ).toString();
+            QStringList sl = sMags.split(
+                                    QRegularExpression("\\s+"),
+                                    Qt::SkipEmptyParts );
+            if( sl.size() == nAna ) {
+                int im = 0;
+                for( int ig = 0, nG = (int)grfParams.size(); ig < nG; ++ig ) {
+                    if( grfY[ig].usrType == 1 )
+                        grfY[ig].yscl = sl[im++].toDouble();
+                }
+            }
+        }
+    }
+
+    S.endGroup();
+}
+
+
 int FileViewerWindow::nSampsPerGraph() const
 {
     return sav.all.xSpan * df->samplingRateHz();
@@ -3020,7 +3359,7 @@ QString FileViewerWindow::nameGraph( int ig ) const
 
 void FileViewerWindow::hideGraph( int ig )
 {
-    int nG = grfY.size();
+    int nG = (int)grfY.size();
 
     if( ig < 0 || ig >= nG )
         return;
@@ -3094,8 +3433,12 @@ void FileViewerWindow::showGraph( int ig )
 void FileViewerWindow::selectGraph( int ig, bool updateGraph )
 {
     if( shankCtl && ig >= 0 ) {
-        const SvySBTT   &M = SVY.e[curSMap];
-        shankCtl->selChan( M.s, M.b, ig );
+        if( isSvy() ) {
+            const SvySBTT   &M = SVY.e[curSMap];
+            shankCtl->selChan( M.s, M.b, ig );
+        }
+        else    // sh, bk only used if svy && integrated mode
+            shankCtl->selChan( 0, 0, ig );
     }
 
     if( igSelected == ig )
@@ -3155,7 +3498,7 @@ void FileViewerWindow::selectShankMap( qint64 pos )
 
 // Copy u-flags
 
-    for( int i = 0, n = SM->e.size(); i < n; ++i )
+    for( int i = 0, n = (int)SM->e.size(); i < n; ++i )
         SM->e[i].u = shankMap->e[i].u;
 
 // Install
@@ -3300,8 +3643,8 @@ void FileViewerWindow::updateGraphs()
             srate   = df->samplingRateHz();
     int     nG      = df->numChans(),
             nVis    = grfVisBits.count( true ),
-            maxInt,
-            stride;
+            maxInt  = 0,
+            stride  = 0;
 
     switch( fType ) {
         case fvAP:
@@ -3535,7 +3878,7 @@ qq=getTime();
         // -----
 
         if( tbGetTxChkOn() )
-            Tx.apply( &data[0], ntpts, dwnSmp );
+            Tx.apply( &data[0], ntpts, (binMax ? binMax : dwnSmp) );
 
 #ifdef PROFILE
 sumG+=getTime()-qq;
@@ -3564,6 +3907,8 @@ qq=getTime();
             qint16      *d      = &data[ig];
             GraphStats  &stat   = grfStats[ig];
 
+            grfY[ig].drawBinMax = false;
+
             if( grfY[ig].usrType == 0 ) {
 
                 // ---------------
@@ -3577,25 +3922,23 @@ qq=getTime();
                 if( shankMap && !shankMap->e[ig].u )
                     continue;
 
-                // -------------------
-                // Neural downsampling
-                // -------------------
+                // ------
+                // BinMax
+                // ------
 
                 // Within each bin, report both max and min
                 // values. This ensures spikes aren't missed.
                 // Max in ybuf, min in ybuf2.
 
-                grfY[ig].drawBinMax = false;
-
                 if( binMax ) {
-
+do_binmax:
                     int dstep   = binMax * nG,
                         val     = V_S_AVE( d ),
                         binLim  = dwnSmp,
                         vmax    = val,
                         vmin    = val;
 
-                    if( bptrans-- <= 0 )
+                    if( binMax > bptrans )
                         stat.add( val );
                     d += dstep;
 
@@ -3620,7 +3963,7 @@ qq=getTime();
                             // start new
                             vmax    = val;
                             vmin    = val;
-                            if( bptrans-- <= 0 )
+                            if( it > bptrans )
                                 stat.add( val );
                             binLim += dwnSmp;
                         }
@@ -3641,6 +3984,12 @@ qq=getTime();
 
                     grfY[ig].drawBinMax = true;
                     grfY[ig].yval2.putData( &ybuf2[xoff], dtpts - xoff );
+
+                    // re-enable sAveLocal
+                    switch( tbGetSAveSel() ) {
+                        case 1:
+                        case 2: sAveLocal = true;
+                    }
                 }
                 else if( sAveLocal ) {
 
@@ -3648,7 +3997,7 @@ qq=getTime();
 
                         int val = car.lcl_1( d, ig );
 
-                        if( bptrans-- <= 0 )
+                        if( it > bptrans )
                             stat.add( val );
                         ybuf[ny++] = val * ysc;
                     }
@@ -3662,17 +4011,21 @@ qq=getTime();
                 // Analog: LF or Aux
                 // -----------------
 
-                // ---------------
-                // Skip references
-                // ---------------
-
-                if( fType == fvLF && shankMap && !shankMap->e[ig].u )
-                    continue;
+                if( fType == fvLF ) {
+                    // skip references
+                    if( shankMap && !shankMap->e[ig].u )
+                        continue;
+                }
+                else if( binMax ) {
+                    // disable sAveLocal
+                    sAveLocal = false;
+                    goto do_binmax;
+                }
 
 draw_analog:
                 for( int it = 0; it < ntpts; it += dwnSmp, d += dstep ) {
 
-                    if( bptrans-- <= 0 )
+                    if( it > bptrans )
                         stat.add( *d );
                     ybuf[ny++] = *d * ysc;
                 }
@@ -3732,14 +4085,14 @@ double FileViewerWindow::scalePlotValue( double v, double gain )
 void FileViewerWindow::computeGraphMouseOverVars(
     int         ig,
     double      &y,
+    double      &vmax,
     double      &mean,
     double      &stdev,
     double      &rms,
     const char* &unit )
 {
     const GraphStats    &stat   = grfStats[ig];
-    double              gain    = grfParams[ig].gain,
-                        vmax;
+    double              gain    = grfParams[ig].gain;
 
     y       = scalePlotValue( y, gain );
     mean    = scalePlotValue( stat.mean(), gain );
@@ -3751,6 +4104,7 @@ void FileViewerWindow::computeGraphMouseOverVars(
 
     if( vmax < 0.001 ) {
         y       *= 1e6;
+        vmax    *= 1e6;
         mean    *= 1e6;
         stdev   *= 1e6;
         rms     *= 1e6;
@@ -3758,6 +4112,7 @@ void FileViewerWindow::computeGraphMouseOverVars(
     }
     else if( vmax < 1.0 ) {
         y       *= 1e3;
+        vmax    *= 1e3;
         mean    *= 1e3;
         stdev   *= 1e3;
         rms     *= 1e3;
@@ -3775,8 +4130,23 @@ void FileViewerWindow::printStatusMessage()
 
     double  t = sav.all.fOffset + tMouseOver,
             y = yMouseOver;
-    QString msg,
+    QString time,
+            msg,
             stat;
+
+    if( scanGrp->isHMS() ) {
+        int h, m;
+        h = int(t / 3600);
+        t = t - h * 3600;
+        m = int(t / 60);
+        t = t - m * 60;
+        time = QString("%1 : %2 : %3")
+                .arg( h, 2, 10, QChar('0') )
+                .arg( m, 2, 10, QChar('0') )
+                .arg( t, 0, 'f', 4 );
+    }
+    else
+        time = QString("%1 s").arg( t, 0, 'f', 4 );
 
     if( grfY[ig].usrType <= 1 ) {
 
@@ -3784,22 +4154,23 @@ void FileViewerWindow::printStatusMessage()
         // Analog channels
         // ---------------
 
-        double      mean, rms, stdev;
+        double      vmax, mean, rms, stdev;
         const char  *unit;
 
-        computeGraphMouseOverVars( ig, y, mean, stdev, rms, unit );
+        computeGraphMouseOverVars( ig, y, vmax, mean, stdev, rms, unit );
 
-        msg = QString("Mouse tracking Graph %1 @ pos (%2 s, %3 %4)")
+        msg = QString("%1  (X,Y)= (%2, %3 / %4 %5)")
                 .arg( grfY[ig].lhsLabel )
-                .arg( t, 0, 'f', 4 )
-                .arg( y, 0, 'f', 4 )
+                .arg( time )
+                .arg( y, 0, 'f', 3 )
+                .arg( vmax, 0, 'f', 3 )
                 .arg( unit );
 
         stat = QString(" -- {mean, rms, stdv} %1: {%2, %3, %4}")
                 .arg( unit )
-                .arg( mean, 0, 'f', 4 )
-                .arg( rms, 0, 'f', 4 )
-                .arg( stdev, 0, 'f', 4 );
+                .arg( mean, 0, 'f', 3 )
+                .arg( rms, 0, 'f', 3 )
+                .arg( stdev, 0, 'f', 3 );
     }
     else {
 
@@ -3807,9 +4178,9 @@ void FileViewerWindow::printStatusMessage()
         // Digital
         // -------
 
-        msg = QString("Mouse tracking Graph %1 @ pos (%2 s)")
+        msg = QString("%1  X= %2")
                 .arg( grfY[ig].lhsLabel )
-                .arg( t, 0, 'f', 4 );
+                .arg( time );
     }
 
     if( dragR > dragL ) {
@@ -3840,7 +4211,7 @@ bool FileViewerWindow::queryCloseOK()
 //
 FVOpen* FileViewerWindow::linkFindMe()
 {
-    for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+    for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
         FVOpen  *W = &vOpen[iw];
 
@@ -3869,11 +4240,11 @@ FVOpen* FileViewerWindow::linkFindName(
 
     brief = runTag.brevname( fType, ip, suffix );
 
-    for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+    for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
         FVOpen  *W = &vOpen[iw];
 
-        if( W->fvw->df->binFileName().endsWith( brief ) )
+        if( W->fvw->df->inBinFileName().endsWith( brief ) )
             return W;
     }
 
@@ -3913,7 +4284,7 @@ int FileViewerWindow::linkNSameRun( const FVOpen *me )
 
     if( me && !me->runTag.t.isEmpty() ) {
 
-        for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+        for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
             if( vOpen[iw].runTag == me->runTag )
                 ++n;
@@ -4026,7 +4397,7 @@ void FileViewerWindow::linkSendPos( int fChanged )
     double  t0      = scanGrp->curTime(),
             tSpan   = sav.all.xSpan;
 
-    for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+    for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
         FVOpen  *W = &vOpen[iw];
 
@@ -4059,7 +4430,7 @@ void FileViewerWindow::linkSendSel()
     else
         tL = tR = -1;
 
-    for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+    for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
         FVOpen  *W = &vOpen[iw];
 
@@ -4082,7 +4453,7 @@ void FileViewerWindow::linkSendManualUpdate( bool manualUpdate )
     if( !linkIsLinked( me ) )
         return;
 
-    for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+    for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
         FVOpen  *W = &vOpen[iw];
 
@@ -4107,7 +4478,7 @@ void FileViewerWindow::linkWhosOpen( FVLinkRec &L )
     L.obBits.fill( false, L.nOb );
     L.openNI = false;
 
-    for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+    for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
         FVOpen  &W = vOpen[iw];
 
@@ -4130,7 +4501,7 @@ bool FileViewerWindow::linkShowDialog( FVLinkRec &L )
     QDialog             dlg;
     Ui::FVW_LinkDialog  ui;
 
-    L.runTag = DFRunTag( df->binFileName() );
+    L.runTag = DFRunTag( df->inBinFileName() );
 
     dlg.setWindowFlags( dlg.windowFlags()
         & ~(Qt::WindowContextHelpButtonHint
@@ -4309,7 +4680,7 @@ void FileViewerWindow::linkTile( FVLinkRec &L )
     if( L.openNI )
         vT.push_back( FVTile( linkFindName( L.runTag, -1, 3 )->fvw, 0 ) );
 
-    int nT = vT.size();
+    int nT = (int)vT.size();
 
     if( !nT )
         return;
@@ -4396,7 +4767,7 @@ void FileViewerWindow::linkStaticRestore( const DFRunTag &runTag )
 {
 // Send params
 
-    for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+    for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
         FVOpen  &W = vOpen[iw];
 
@@ -4414,7 +4785,7 @@ void FileViewerWindow::linkStaticRestore( const DFRunTag &runTag )
 
     int nLinked = 0;
 
-    for( int iw = 0, nw = vOpen.size(); iw < nw; ++iw ) {
+    for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
 
         FVOpen  &W = vOpen[iw];
 
@@ -4433,6 +4804,115 @@ void FileViewerWindow::linkStaticRestore( const DFRunTag &runTag )
         linkedRuns.insert( runTag.run_g_t() );
     else
         linkedRuns.remove( runTag.run_g_t() );
+}
+
+
+void FileViewerWindow::linkMenuHandler()
+{
+    FVLinkRec   L;
+
+    if( !linkShowDialog( L ) )
+        return;
+
+    QGuiApplication::setOverrideCursor( QCursor(Qt::WaitCursor) );
+
+    linkStaticSave();
+
+// -----
+// Close
+// -----
+
+    if( L.close ) {
+
+        std::vector<FileViewerWindow*>  vClose;
+
+        for( int iw = 0, nw = (int)vOpen.size(); iw < nw; ++iw ) {
+
+            FVOpen  &W = vOpen[iw];
+
+            if( W.runTag == L.runTag ) {
+
+                switch( W.fvw->fType ) {
+                    case fvAP:
+                        if( !L.apBits.testBit( W.fvw->df->streamip() ) )
+                            vClose.push_back( W.fvw );
+                        break;
+                    case fvLF:
+                        if( !L.lfBits.testBit( W.fvw->df->streamip() ) )
+                            vClose.push_back( W.fvw );
+                        break;
+                    case fvOB:
+                        if( !L.obBits.testBit( W.fvw->df->streamip() ) )
+                            vClose.push_back( W.fvw );
+                        break;
+                    case fvNI:
+                        if( !L.openNI )
+                            vClose.push_back( W.fvw );
+                        break;
+                }
+            }
+            else
+                vClose.push_back( W.fvw );
+        }
+
+        for( int ic = 0, nc = (int)vClose.size(); ic < nc; ++ic )
+            vClose[ic]->close();
+    }
+
+// -------------
+// Open selected
+// -------------
+
+    QPoint  corner( 0, 0 );
+
+    L.runTag.load_mip2ip1();
+
+    for( int ib = 0, nb = L.apBits.size(); ib < nb; ++ib ) {
+        if( L.apBits.testBit( ib ) &&
+            (L.runTag.mip2ip1.isEmpty() ||
+             L.runTag.mip2ip1.contains( ib )) ) {
+
+            if( !linkFindName( L.runTag, ib, 0 ) )
+                linkOpenName( L.runTag, ib, 0, corner );
+        }
+    }
+
+    for( int ib = 0, nb = L.lfBits.size(); ib < nb; ++ib ) {
+        if( L.lfBits.testBit( ib ) &&
+            (L.runTag.mip2ip1.isEmpty() ||
+             L.runTag.mip2ip1.contains( ib )) ) {
+
+            if( !linkFindName( L.runTag, ib, 1 ) )
+                linkOpenName( L.runTag, ib, 1, corner );
+        }
+    }
+
+    for( int ib = 0, nb = L.obBits.size(); ib < nb; ++ib ) {
+        if( L.obBits.testBit( ib ) ) {
+            if( !linkFindName( L.runTag, ib, 2 ) )
+                linkOpenName( L.runTag, ib, 2, corner );
+        }
+    }
+
+    if( L.openNI ) {
+        if( !linkFindName( L.runTag, -1, 3 ) )
+            linkOpenName( L.runTag, -1, 3, corner );
+    }
+
+// ----
+// Tile
+// ----
+
+    if( L.tile )
+        linkTile( L );
+
+// ----
+// Link
+// ----
+
+    linkStaticRestore( L.runTag );
+
+    QGuiApplication::restoreOverrideCursor();
 }
 
 

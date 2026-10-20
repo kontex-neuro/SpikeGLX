@@ -5,7 +5,7 @@
 #include "Util.h"
 #include "MainApp.h"
 #include "ConfigCtl.h"
-#include "MetricsWindow.h"
+#include "MetricsWindow.h"  // IWYU pragma: keep
 #include "Run.h"
 #include "Subset.h"
 #include "Biquad.h"
@@ -212,7 +212,7 @@ bool ImSimApDat::init( QString &err, const QString &pfName )
 
         if( acq[1] ) {
             for( int sy = acq[2]; sy > 0; --sy ) {
-                if( ig2ic[nG-sy] > acq[0] )
+                if( (int)ig2ic[nG-sy] > acq[0] )
                     ig2ic[nG-sy] = acq[0] + acq[2] - sy;
             }
         }
@@ -422,7 +422,7 @@ void ImSimPrbWorker::run()
 
         double  loopT = getTime();
 
-        for( int i = 0, n = simDat.size(); i < n; ++i )
+        for( int i = 0, n = (int)simDat.size(); i < n; ++i )
             simDat[i].loadToN( (getTime() - T0) * rate );
 
         // Fetch no more often than every loopPeriod_us
@@ -721,7 +721,8 @@ ImAcqStream::ImAcqStream(
     int                         js,
     int                         ip )
     :   tLastErrFlagsReport(0), tLastFifoReport(0), peakDT(0),
-        sumTot(0), totPts(0ULL), Q(Q), QFlt(0), tStampLastFetch(0),
+        sumTot(0), totPts(0ULL), Q(Q), QFlt(0),
+        tStampLastFetch(0),
         errCOUNT{0,0,0,0}, errSERDES{0,0,0,0}, errLOCK{0,0,0,0},
         errPOP{0,0,0,0}, errSYNC{0,0,0,0}, errMISS{0,0,0,0},
         fifoAve(0), fifoN(0), sumN(0), js(js), ip(ip),
@@ -759,13 +760,10 @@ ImAcqStream::ImAcqStream(
         nLF = cum[CimCfg::imTypeLF] - nAP;
         nCH = cum[CimCfg::imSumAll];
 
-        const CimCfg::ImProbeDat    &P = T.get_iProbe( ip );
-        slot = P.slot;
-        port = P.port;
-        dock = P.dock;
+        adr = T.get_iProbe( ip ).adr;
 
         fetchType   = E.roTbl->apiFetchType();
-        simType     = T.simprb.isSimProbe( slot, port, dock );
+        simType     = T.simprb.isSimProbe( adr );
     }
     else {
 
@@ -778,10 +776,7 @@ ImAcqStream::ImAcqStream(
         nXD = cum[CimCfg::obTypeXD] - nXA;
         nCH = cum[CimCfg::obSumAll];
 
-        const CimCfg::ImProbeDat    &P = T.get_iOneBox( p.im.obx_istr2isel( ip ) );
-        slot = P.slot;
-        port = P.port;
-        dock = P.dock;
+        adr = T.get_iOneBox( p.im.obx_istr2isel( ip ) ).adr;
 
         fetchType = t_fetch_obx;
     }
@@ -840,11 +835,13 @@ void ImAcqStream::sendErrMetrics() const
                 Q_ARG(quint32, errSYNC[is]),
                 Q_ARG(quint32, errMISS[is]) );
 
-            if( uniformDev() < 0.10 ) {
+            static bool forced = false;
+            if( !forced ) {
                 QMetaObject::invokeMethod(
                     mainApp(),
                     "window_RunMetrics",
                     Qt::QueuedConnection );
+                forced = true;
             }
         }
     }
@@ -865,7 +862,12 @@ void ImAcqStream::fileMissReport() const
         .arg( ip );
     QFile       f( fname );
     QTextStream ts( &f );
-    f.open( QIODevice::WriteOnly | QIODevice::Text );
+    if( !f.open( QIODevice::WriteOnly | QIODevice::Text ) ) {
+        Error() <<
+        QString("File error <%1> opening(write miss samps) '%2'.")
+        .arg( f.errorString() ).arg( fname );
+        return;
+    }
 
     QMap<quint64,int>::const_iterator
         it  = mtStampMiss.begin(),
@@ -877,7 +879,7 @@ void ImAcqStream::fileMissReport() const
 
 
 #define STATBRIDGE( A, B )  \
-    ((1<<11) | ((A|B) & ~(1<<6)) | (A&B) & (1<<6))
+    ((1<<11) | ((A|B) & ~(1<<6)) | ((A&B) & (1<<6)))
 
 void ImAcqStream::checkErrs_EPack( electrodePacket* E, int nE )
 {
@@ -1150,7 +1152,7 @@ void ImAcqWorker::run()
     std::vector<std::vector<qint16> >   lfLast;
     vec_i16                             i16Buf;
 
-    const int   nID     = streams.size();
+    const int   nID     = (int)streams.size();
     int         nCHMax  = 0,
                 T2Chans = OBX_N_ACQ,
                 nT0     = 0,
@@ -1176,19 +1178,19 @@ void ImAcqWorker::run()
         // acq voltage chans (D)
 
         switch( S.fetchType ) {
-            case t_fetch_np1: ++nT0; lfLast[iID].assign( S.nLF, 0 ); break;
-            case t_fetch_qb:  nSY = 4;
-            case t_fetch_np2: ++nT2; T2Chans = qMax( T2Chans, S.nAP ); break;
-            case t_fetch_obx: ++nT2; T2Chans = qMax( T2Chans, OBX_N_ACQ ); break;
+            case t_fetch_np1:   ++nT0; lfLast[iID].assign( S.nLF, 0 ); break;
+            case t_fetch_qb:    nSY = 4;    [[fallthrough]];
+            case t_fetch_np2:   ++nT2; T2Chans = qMax( T2Chans, S.nAP ); break;
+            case t_fetch_obx:   ++nT2; T2Chans = qMax( T2Chans, OBX_N_ACQ ); break;
         }
 
         // GENSERDES
 
 #ifdef GENSERDES
         if( S.js == jsIM && GENSERDES == S.ip ) {
-            np_configureSerDesErrorGenerator( S.slot, S.port,
+            np_configureSerDesErrorGenerator( S.adr.slot, S.adr.port,
                 SERDES_ERROR_RATE_MEDIUM, SERDES_ERROR_COUNT_1024 );
-            np_enableSerDesErrorGenerator( S.slot, S.port, true );
+            np_enableSerDesErrorGenerator( S.adr.slot, S.adr.port, true );
         }
 #endif
     }
@@ -1239,10 +1241,10 @@ void ImAcqWorker::run()
             bool    ok;
 
             switch( S.fetchType ) {
-                case t_fetch_np1: ok = doProbe_T0( &lfLast[iID][0], i16Buf, S ); break;
+                case t_fetch_np1:   ok = doProbe_T0( &lfLast[iID][0], i16Buf, S ); break;
                 case t_fetch_np2:
-                case t_fetch_qb:  ok = doProbe_T2( i16Buf, S ); break;
-                case t_fetch_obx: ok = do_obx( i16Buf, S ); break;
+                case t_fetch_qb:    ok = doProbe_T2( i16Buf, S ); break;
+                case t_fetch_obx:   ok = do_obx( i16Buf, S ); break;
             }
 
             if( !ok )
@@ -1295,7 +1297,7 @@ exit:
 
 #ifdef GENSERDES
         if( S.js == jsIM && GENSERDES == S.ip )
-            np_enableSerDesErrorGenerator( S.slot, S.port, false );
+            np_enableSerDesErrorGenerator( S.adr.slot, S.adr.port, false );
 #endif
     }
 
@@ -1486,7 +1488,8 @@ bool ImAcqWorker::doProbe_T2( vec_i16 &dst1D, ImAcqStream &S )
         int fmin = MAXE * TPNTPERFETCH, fifo, empty;
         if( !S.simType ) {
             for( int is = 0; is < 4; ++is ) {
-                np_getPacketFifoStatus( S.slot, S.port, S.dock,
+                np_getPacketFifoStatus(
+                    S.adr.slot, S.adr.port, S.adr.dock,
                     streamsource_t(is), &fifo, &empty );
                 fmin = qMin( fmin, fifo );
             }
@@ -1535,7 +1538,7 @@ bool ImAcqWorker::doProbe_T2( vec_i16 &dst1D, ImAcqStream &S )
 // Report which indices match every ~1 sec.
 #ifdef TESTDUPSAMPS
 {
-    if( S.ip == 1 && nT > 1 ) {
+    if( S.ip == 0 && nT > 1 ) {
         std::vector<int> v;
         int ndup = 0;
         for( int i = 0; i < nT - 1; ++i ) {
@@ -1868,7 +1871,7 @@ bool ImAcqWorker::workerYield()
 // Sum outstanding packets for this worker thread
 
     int sumPkts = 0,
-        nID     = streams.size();
+        nID     = (int)streams.size();
 
     for( int iID = 0; iID < nID; ++iID ) {
 
@@ -2030,12 +2033,12 @@ CimAcqImec::CimAcqImec( IMReaderWorker *owner, const DAQ::Params &p )
 
 CimAcqImec::~CimAcqImec()
 {
-    for( int iThd = 0, nThd = cfgThd.size(); iThd < nThd; ++iThd ) {
-        ImCfgThread *T = cfgThd[iThd];
-        if( T ) {
-            if( T->thread->isRunning() )
-                T->thread->wait( 10000/nThd );
-            delete T;
+    for( int iThd = 0, nThd = (int)cfgThd.size(); iThd < nThd; ++iThd ) {
+        ImCfgThread *thd = cfgThd[iThd];
+        if( thd ) {
+            if( thd->thread->isRunning() )
+                thd->thread->wait( 10000/nThd );
+            delete thd;
         }
     }
 
@@ -2046,12 +2049,12 @@ CimAcqImec::~CimAcqImec()
         simThd = 0;
     }
 
-    for( int iThd = 0, nThd = acqThd.size(); iThd < nThd; ++iThd ) {
-        ImAcqThread *T = acqThd[iThd];
-        if( T ) {
-            if( T->thread->isRunning() )
-                T->thread->wait( 10000/nThd );
-            delete T;
+    for( int iThd = 0, nThd = (int)acqThd.size(); iThd < nThd; ++iThd ) {
+        ImAcqThread *thd = acqThd[iThd];
+        if( thd ) {
+            if( thd->thread->isRunning() )
+                thd->thread->wait( 10000/nThd );
+            delete thd;
         }
     }
 
@@ -2098,7 +2101,7 @@ void CimAcqImec::run()
 
     acqShr.runMtx.lock();
     {
-        int nThd = acqThd.size();
+        int nThd = (int)acqThd.size();
 
         while( acqShr.asleep < nThd ) {
             acqShr.runMtx.unlock();
@@ -2164,9 +2167,8 @@ void CimAcqImec::run()
 void CimAcqImec::update( int ip )
 {
     const CimCfg::ImProbeDat    &P = T.get_iProbe( ip );
-    NP_ErrorCode                err;
 
-    pauseSlot( P.slot );
+    pauseSlot( P.adr.slot );
 
     while( !pauseAllAck() )
         QThread::usleep( 100 );
@@ -2175,13 +2177,17 @@ void CimAcqImec::update( int ip )
 // Stop streams this slot
 // ----------------------
 
-    err = np_arm( P.slot );
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err = np_arm( P.adr.slot );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC arm(slot %1)%2")
-            .arg( P.slot ).arg( makeErrorString( err ) ) );
-        return;
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC arm(%1)%2")
+                .arg( P.adr.tx_s() ).arg( makeErrorString( err ) ) );
+            return;
+        }
     }
 
 // --------------------------
@@ -2210,48 +2216,61 @@ void CimAcqImec::update( int ip )
 // Set slot to software triggering
 // -------------------------------
 
-    err = np_switchmatrix_clear( P.slot, SM_Output_AcquisitionTrigger );
-
-    if( err != SUCCESS  ) {
-        runError(
-            QString("IMEC switchmatrix_clear(slot %1)%2")
-            .arg( P.slot ).arg( makeErrorString( err ) ) );
-        return;
+    if( 0 ) {
     }
+    else {
+        NP_ErrorCode    err = np_switchmatrix_clear( P.adr.slot, SM_Output_AcquisitionTrigger );
 
-    err = np_switchmatrix_set( P.slot, SM_Output_AcquisitionTrigger, SM_Input_SWTrigger1, true );
+        if( err != SUCCESS  ) {
+            runError(
+                QString("IMEC switchmatrix_clear(%1)%2")
+                .arg( P.adr.tx_s() ).arg( makeErrorString( err ) ) );
+            return;
+        }
 
-    if( err != SUCCESS  ) {
-        runError(
-            QString("IMEC switchmatrix_set(slot %1)%2")
-            .arg( P.slot ).arg( makeErrorString( err ) ) );
-        return;
+        err = np_switchmatrix_set(
+                P.adr.slot, SM_Output_AcquisitionTrigger, SM_Input_SWTrigger1, true );
+
+        if( err != SUCCESS  ) {
+            runError(
+                QString("IMEC switchmatrix_set(%1)%2")
+                .arg( P.adr.tx_s() ).arg( makeErrorString( err ) ) );
+            return;
+        }
     }
 
 // ------------
 // Arm the slot
 // ------------
 
-    err = np_arm( P.slot );
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err = np_arm( P.adr.slot );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC arm(slot %1)%2")
-            .arg( P.slot ).arg( makeErrorString( err ) ) );
-        return;
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC arm(%1)%2")
+                .arg( P.adr.tx_s() ).arg( makeErrorString( err ) ) );
+            return;
+        }
     }
 
 // ----------------
 // Restart the slot
 // ----------------
 
-    err = np_setSWTrigger( P.slot );
+    if( 0 ) {
+    }
+    else {
+        NP_ErrorCode    err = np_setSWTrigger( P.adr.slot );
 
-    if( err != SUCCESS ) {
-        runError(
-            QString("IMEC setSWTrigger(slot %1)%2")
-            .arg( P.slot ).arg( makeErrorString( err ) ) );
-        return;
+        if( err != SUCCESS ) {
+            runError(
+                QString("IMEC setSWTrigger(%1)%2")
+                .arg( P.adr.tx_s() ).arg( makeErrorString( err ) ) );
+            return;
+        }
     }
 
 // -----------------
@@ -2272,7 +2291,7 @@ void CimAcqImec::update( int ip )
     if( p.im.prbAll.qf_on )
         acqShr.updateCAR( ip );
 
-    if( T.simprb.isSimProbe( P.slot, P.port, P.dock ) )
+    if( T.simprb.isSimProbe( P.adr ) )
         return;
 
     if( !_1t_selectElectrodes( P ) )
@@ -2291,7 +2310,6 @@ void CimAcqImec::update( int ip )
         return;
 
     _1t_writeProbe( P );
-
 }
 #endif
 
@@ -2319,11 +2337,12 @@ QString CimAcqImec::opto_getAttens( int ip, int color )
         for( int site = 0; site < nSite; ++site ) {
 
             err = np_getEmissionSiteAttenuation(
-                    P.slot, P.port, P.dock, wavelength_t(color), site, &atten );
+                    P.adr.slot, P.adr.port, P.adr.dock,
+                    wavelength_t(color), site, &atten );
 
             if( err != SUCCESS ) {
-                msg = QString("IMEC getEmissionSiteAttenuation(slot %1, port %2)%3")
-                        .arg( P.slot ).arg( P.port ).arg( makeErrorString( err ) );
+                msg = QString("IMEC getEmissionSiteAttenuation(%1)%2")
+                        .arg( P.adr.tx_spd() ).arg( makeErrorString( err ) );
                 runError( msg );
                 break;
             }
@@ -2339,31 +2358,39 @@ QString CimAcqImec::opto_getAttens( int ip, int color )
 QString CimAcqImec::opto_emit( int ip, int color, int site )
 {
     QString                     msg;
-    const CimCfg::ImProbeDat    &P      = T.get_iProbe( ip );
-    int                         nSite   = p.im.prbj[ip].roTbl->nOptoSites();
-    NP_ErrorCode                err;
+    const CimCfg::ImProbeDat    &P  = T.get_iProbe( ip );
+    IMROTbl                     *R  = p.im.prbj[ip].roTbl;
+    NP_ErrorCode                err = FAILED;
 
-    if( !nSite ) {
+    if( !R->nOptoSites() ) {
         msg =
         QString("OPTOEMIT: Probe (ip %1) is not an optical probe.").arg( ip );
     }
     else if( site >= 0 ) {
-        err = np_setEmissionSite( P.slot, P.port, P.dock, wavelength_t(color), site );
+        err = np_setEmissionSite(
+                P.adr.slot, P.adr.port, P.adr.dock,
+                wavelength_t(color), site );
 
         if( err != SUCCESS ) {
-            msg = QString("IMEC setEmissionSite(slot %1, port %2)%3")
-                    .arg( P.slot ).arg( P.port ).arg( makeErrorString( err ) );
+            msg = QString("IMEC setEmissionSite(%1)%2")
+                    .arg( P.adr.tx_spd() ).arg( makeErrorString( err ) );
             runError( msg );
         }
     }
     else {
-        err = np_disableEmissionPath( P.slot, P.port, P.dock, wavelength_t(color) );
+        err = np_disableEmissionPath(
+                P.adr.slot, P.adr.port, P.adr.dock, wavelength_t(color) );
 
         if( err != SUCCESS ) {
-            msg = QString("IMEC disableEmissionPath(slot %1, port %2)%3")
-                    .arg( P.slot ).arg( P.port ).arg( makeErrorString( err ) );
+            msg = QString("IMEC disableEmissionPath(%1)%2")
+                    .arg( P.adr.tx_spd() ).arg( makeErrorString( err ) );
             runError( msg );
         }
+    }
+
+    if( err == SUCCESS ) {
+        R->optoSetCur( color, site );
+        mainApp()->getRun()->grfUpdateRHSFlagsAll();
     }
 
     return msg;
@@ -2385,13 +2412,12 @@ void CimAcqImec::pauseSlot( int slot )
 }
 
 
-bool CimAcqImec::pauseAck( int port, int dock )
+bool CimAcqImec::pauseAck( const PAddr& adr )
 {
     QMutexLocker    ml( &runMtx );
-    int             key = 10 * port + dock;
-    bool            wasAck = pausStreamsReported.contains( key );
+    bool            wasAck = pausStreamsReported.contains( adr );
 
-    pausStreamsReported.insert( key );
+    pausStreamsReported.insert( adr );
     return wasAck;
 }
 
@@ -2418,10 +2444,10 @@ bool CimAcqImec::fetchE_T0( int &nE, electrodePacket* E, ImAcqStream &S )
 // Hardware pause acknowledged here
 // --------------------------------
 
-    if( pausedSlot() == S.slot ) {
+    if( pausedSlot() == S.adr.slot ) {
 
 ackPause:
-        if( !pauseAck( S.port, S.dock ) )
+        if( !pauseAck( S.adr ) )
             S.zeroFill = true;
 
         return true;
@@ -2449,8 +2475,10 @@ ackPause:
     int             out;
     NP_ErrorCode    err = SUCCESS;
 
-    if( !S.simType )
-        err = np_readElectrodeData( S.slot, S.port, S.dock, E, &out, MAXE );
+    if( !S.simType ) {
+        err = np_readElectrodeData(
+                S.adr.slot, S.adr.port, S.adr.dock, E, &out, MAXE );
+    }
     else
         simDat[ip2simdat[S.ip]].fetchT0( E, &out );
 
@@ -2464,7 +2492,7 @@ if( S.ip == 0 ) {
     if( qq >= 5.0 && qq < 6.0 ) {
         if( !f.isOpen() ) {
             f.setFileName( "pace_T0.txt" );
-            f.open( QIODevice::WriteOnly | QIODevice::Text );
+            (void)f.open( QIODevice::WriteOnly | QIODevice::Text );
         }
         ts<<QString("%1\t%2\n").arg( qq ).arg( out );
         if( qq >= 6.0 )
@@ -2476,15 +2504,14 @@ if( S.ip == 0 ) {
     if( err != SUCCESS ) {
 
 #ifdef PAUSEWHOLESLOT
-        if( pausedSlot() == S.slot )
+        if( pausedSlot() == S.adr.slot )
             goto ackPause;
 #endif
 
         runError(
             QString(
-            "IMEC readElectrodeData(slot %1, port %2, dock %3)%4")
-            .arg( S.slot ).arg( S.port ).arg( S.dock )
-            .arg( makeErrorString( err ) ) );
+            "IMEC readElectrodeData(%1)%2")
+            .arg( S.adr.tx_spd() ).arg( makeErrorString( err ) ) );
         return false;
     }
 
@@ -2551,6 +2578,17 @@ if( S.ip == 0 ) {
     if( nE && !S.simType )
         S.checkErrs_EPack( E, nE );
 
+#if DO_TRACE
+    int pops = S.errPOP[0];
+    if( pops ) {
+        QString msg = QString("POP ip %1").arg( S.ip );
+        Logt()<<msg;
+        etwStopRecording( 0 );
+        runError( msg );
+        return false;
+    }
+#endif
+
     return true;
 }
 
@@ -2571,10 +2609,10 @@ bool CimAcqImec::fetchD_T2(
 // Hardware pause acknowledged here
 // --------------------------------
 
-    if( pausedSlot() == S.slot ) {
+    if( pausedSlot() == S.adr.slot ) {
 
 ackPause:
-        if( !pauseAck( S.port, S.dock ) )
+        if( !pauseAck( S.adr ) )
             S.zeroFill = true;
 
         return true;
@@ -2604,7 +2642,7 @@ ackPause:
 
     if( !S.simType ) {
         err = np_readPackets(
-                S.slot, S.port, S.dock, shank,
+                S.adr.slot, S.adr.port, S.adr.dock, shank,
                 H, D, nC, smpMax, &out );
     }
     else
@@ -2620,7 +2658,7 @@ if( S.ip == 0 && shank == SourceAP ) {
     if( qq >= 5.0 && qq < 6.0 ) {
         if( !f.isOpen() ) {
             f.setFileName( "pace_T2.txt" );
-            f.open( QIODevice::WriteOnly | QIODevice::Text );
+            (void)f.open( QIODevice::WriteOnly | QIODevice::Text );
         }
         ts<<QString("%1\t%2\n").arg( qq ).arg( out );
         if( qq >= 6.0 )
@@ -2632,15 +2670,14 @@ if( S.ip == 0 && shank == SourceAP ) {
     if( err != SUCCESS ) {
 
 #ifdef PAUSEWHOLESLOT
-        if( pausedSlot() == S.slot )
+        if( pausedSlot() == S.adr.slot )
             goto ackPause;
 #endif
 
         runError(
             QString(
-            "IMEC readPackets(slot %1, port %2, dock %3)%4")
-            .arg( S.slot ).arg( S.port ).arg( S.dock )
-            .arg( makeErrorString( err ) ) );
+            "IMEC readPackets(%1)%2")
+            .arg( S.adr.tx_spd() ).arg( makeErrorString( err ) ) );
         return false;
     }
 
@@ -2688,6 +2725,18 @@ if( S.ip == 0 && shank == SourceAP ) {
     if( nT && !S.simType )
         S.checkErrs_PInfo( H, nT, shank );
 
+#if DO_TRACE
+    int pops = 0;
+    for( int is = 0; is < 4; ++is ) pops += S.errPOP[is];
+    if( pops ) {
+        QString msg = QString("POP ip %1").arg( S.ip );
+        Logt()<<msg;
+        etwStopRecording( 0 );
+        runError( msg );
+        return false;
+    }
+#endif
+
     return true;
 }
 
@@ -2701,10 +2750,10 @@ bool CimAcqImec::fetch_obx( int &nT, PacketInfo* H, qint16* D, ImAcqStream &S )
 // Hardware pause acknowledged here
 // --------------------------------
 
-    if( pausedSlot() == S.slot ) {
+    if( pausedSlot() == S.adr.slot ) {
 
 ackPause:
-        if( !pauseAck( S.port, S.dock ) )
+        if( !pauseAck( S.adr ) )
             S.zeroFill = true;
 
         return true;
@@ -2733,7 +2782,7 @@ ackPause:
     NP_ErrorCode    err = SUCCESS;
 
     err = np_ADC_readPackets(
-            S.slot, H, D, OBX_N_ACQ, MAXE * TPNTPERFETCH, &out );
+            S.adr.slot, H, D, OBX_N_ACQ, MAXE * TPNTPERFETCH, &out );
 
 // @@@ FIX Experiment to report fetched packet count vs time.
 #ifdef LATENCYFILE
@@ -2745,7 +2794,7 @@ if( S.ip == 0 ) {
     if( qq >= 5.0 && qq < 6.0 ) {
         if( !f.isOpen() ) {
             f.setFileName( "pace_obx.txt" );
-            f.open( QIODevice::WriteOnly | QIODevice::Text );
+            (void)f.open( QIODevice::WriteOnly | QIODevice::Text );
         }
         ts<<QString("%1\t%2\n").arg( qq ).arg( out );
         if( qq >= 6.0 )
@@ -2757,14 +2806,14 @@ if( S.ip == 0 ) {
     if( err != SUCCESS ) {
 
 #ifdef PAUSEWHOLESLOT
-        if( pausedSlot() == S.slot )
+        if( pausedSlot() == S.adr.slot )
             goto ackPause;
 #endif
 
         runError(
             QString(
-            "IMEC ADC_readPackets(slot %1)%2")
-            .arg( S.slot ).arg( makeErrorString( err ) ) );
+            "IMEC ADC_readPackets(%1)%2")
+            .arg( S.adr.tx_s() ).arg( makeErrorString( err ) ) );
         return false;
     }
 
@@ -2824,7 +2873,7 @@ int CimAcqImec::fifoPct( int *packets, ImAcqStream &S ) const
     int pct = 0;
 
 #ifdef PAUSEWHOLESLOT
-    if( pausedSlot() != S.slot ) {
+    if( pausedSlot() != S.adr.slot ) {
 #else
     if( 1 ) {
 #endif
@@ -2840,22 +2889,22 @@ int CimAcqImec::fifoPct( int *packets, ImAcqStream &S ) const
             switch( S.fetchType ) {
                 case t_fetch_np1:
                     err = np_getElectrodeDataFifoState(
-                            S.slot, S.port, S.dock, packets, &nempty );
+                            S.adr.slot, S.adr.port, S.adr.dock,
+                            packets, &nempty );
                     if( err != SUCCESS ) {
                         Warning() <<
-                            QString("IMEC getElectrodeDataFifoState(slot %1, port %2, dock %3)%4")
-                            .arg( S.slot ).arg( S.port ).arg( S.dock )
-                            .arg( makeErrorString( err ) );
+                            QString("IMEC getElectrodeDataFifoState(%1)%2")
+                            .arg( S.adr.tx_spd() ).arg( makeErrorString( err ) );
                     }
                     break;
                 case t_fetch_np2:
                     err = np_getPacketFifoStatus(
-                            S.slot, S.port, S.dock, SourceAP, packets, &nempty );
+                            S.adr.slot, S.adr.port, S.adr.dock,
+                            SourceAP, packets, &nempty );
                     if( err != SUCCESS ) {
                         Warning() <<
-                            QString("IMEC getPacketFifoStatus(slot %1, port %2, dock %3)%4")
-                            .arg( S.slot ).arg( S.port ).arg( S.dock )
-                            .arg( makeErrorString( err ) );
+                            QString("IMEC getPacketFifoStatus(%1)%2")
+                            .arg( S.adr.tx_spd() ).arg( makeErrorString( err ) );
                     }
                     break;
                 case t_fetch_qb:
@@ -2864,13 +2913,12 @@ int CimAcqImec::fifoPct( int *packets, ImAcqStream &S ) const
                         fmax = 0;
                     for( int is = 0; is < 4; ++is ) {
                         err = np_getPacketFifoStatus(
-                            S.slot, S.port, S.dock,
+                            S.adr.slot, S.adr.port, S.adr.dock,
                             streamsource_t(is), packets, &nempty );
                         if( err != SUCCESS ) {
                             Warning() <<
-                                QString("IMEC getPacketFifoStatus(slot %1, port %2, dock %3)%4")
-                                .arg( S.slot ).arg( S.port ).arg( S.dock )
-                                .arg( makeErrorString( err ) );
+                                QString("IMEC getPacketFifoStatus(%1)%2")
+                                .arg( S.adr.tx_spd() ).arg( makeErrorString( err ) );
                         }
                         S.sqb.each[is] += *packets;
                         fmin = qMin( fmin, *packets );
@@ -2882,11 +2930,12 @@ int CimAcqImec::fifoPct( int *packets, ImAcqStream &S ) const
                     }
                     break;
                 case t_fetch_obx:
-                    err = np_ADC_getPacketFifoStatus( S.slot, packets, &nempty );
+                    err = np_ADC_getPacketFifoStatus(
+                            S.adr.slot, packets, &nempty );
                     if( err != SUCCESS ) {
                         Warning() <<
-                            QString("IMEC ADC_getPacketFifoStatus(slot %1)%2")
-                            .arg( S.slot ).arg( makeErrorString( err ) );
+                            QString("IMEC ADC_getPacketFifoStatus(%1)%2")
+                            .arg( S.adr.tx_s() ).arg( makeErrorString( err ) );
                     }
                     break;
             }

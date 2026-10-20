@@ -68,19 +68,19 @@ bool TrigBase::isInUse( const QFileInfo &fi ) const
 {
     QMutexLocker    ml( &dfMtx );
 
-    for( int ip = 0, np = firstCtIm.size(); ip < np; ++ip ) {
-        if( dfImAp[ip] && fi == QFileInfo( dfImAp[ip]->binFileName() ) )
+    for( int ip = 0, np = (int)firstCtIm.size(); ip < np; ++ip ) {
+        if( dfImAp[ip] && dfImAp[ip]->matchedBinFileName( fi ) )
             return true;
-        if( dfImLf[ip] && fi == QFileInfo( dfImLf[ip]->binFileName() ) )
-            return true;
-    }
-
-    for( int ip = 0, np = firstCtOb.size(); ip < np; ++ip ) {
-        if( dfOb[ip] && fi == QFileInfo( dfOb[ip]->binFileName() ) )
+        if( dfImLf[ip] && dfImLf[ip]->matchedBinFileName( fi ) )
             return true;
     }
 
-    if( dfNi && fi == QFileInfo( dfNi->binFileName() ) )
+    for( int ip = 0, np = (int)firstCtOb.size(); ip < np; ++ip ) {
+        if( dfOb[ip] && dfOb[ip]->matchedBinFileName( fi ) )
+            return true;
+    }
+
+    if( dfNi && dfNi->matchedBinFileName( fi ) )
         return true;
 
     return false;
@@ -102,7 +102,7 @@ QString TrigBase::curNiFilename() const
 {
     QMutexLocker    ml( &dfMtx );
 
-    return (dfNi ? dfNi->binFileName() : QString());
+    return (dfNi && dfNi->isOpenForWrite() ? dfNi->outBinFileName() : QString());
 }
 
 
@@ -229,7 +229,7 @@ void TrigBase::endTrig()
         freq = offHertz;
         msec = offmsec;
 
-        for( int ip = 0, np = firstCtIm.size(); ip < np; ++ip ) {
+        for( int ip = 0, np = (int)firstCtIm.size(); ip < np; ++ip ) {
             getErrFlags( jsIM, ip );
             if( dfImAp[ip] ) {
                 if( !svySBTT[ip].isEmpty() )
@@ -242,8 +242,9 @@ void TrigBase::endTrig()
         dfImAp.clear();
         dfImLf.clear();
         firstCtIm.clear();
+        kvmRmt.remove( "~svySBTT" );
 
-        for( int ip = 0, np = firstCtOb.size(); ip < np; ++ip ) {
+        for( int ip = 0, np = (int)firstCtOb.size(); ip < np; ++ip ) {
             getErrFlags( jsOB, ip );
             if( dfOb[ip] )
                 dfOb[ip]->closeAsync( kvmRmt );
@@ -324,7 +325,7 @@ bool TrigBase::newTrig( int &ig, int &it, bool trigLED )
                 firstCtIm.push_back( 0 );
                 getErrFlags( jsIM, ip );
                 dfImAp.push_back(
-                    p.im.prbj[ip].apSaveChanCount() ?
+                    p.im.prbj[ip].apSaveChanCount( p.sns.exclBadShks ) ?
                     new DataFileIMAP( ip ) : 0 );
                 dfImLf.push_back(
                     p.im.prbj[ip].lfIsSaving() ?
@@ -415,14 +416,14 @@ bool TrigBase::newTrig( int &ig, int &it, bool trigLED )
 
 void TrigBase::setSyncWriteMode()
 {
-    for( int ip = 0, np = firstCtIm.size(); ip < np; ++ip ) {
+    for( int ip = 0, np = (int)firstCtIm.size(); ip < np; ++ip ) {
         if( dfImAp[ip] )
             dfImAp[ip]->setAsyncWriting( false );
         if( dfImLf[ip] )
             dfImLf[ip]->setAsyncWriting( false );
     }
 
-    for( int ip = 0, np = firstCtOb.size(); ip < np; ++ip ) {
+    for( int ip = 0, np = (int)firstCtOb.size(); ip < np; ++ip ) {
         if( dfOb[ip] )
             dfOb[ip]->setAsyncWriting( false );
     }
@@ -458,7 +459,7 @@ bool TrigBase::nSampsFromCt(
             Q  = obQ[ip];
             iq = nNiQ + ip;
             break;
-        case jsIM:
+        default /*jsIM*/:
             Q  = imQ[ip];
             iq = nNiQ + nObQ + ip;
             break;
@@ -474,7 +475,7 @@ bool TrigBase::nSampsFromCt(
     }
     catch( const std::exception& ) {
         Error() <<  "Trigger low mem (See log window text).";
-        Log() <<    "(1) Check Windows System Event Log to see if SpikeGLX";
+        Log() <<    "(1) Check Windows System Event Log to see if SpikeGLX"
                     " or another app was using excessive memory at this time.";
         Log() <<    "(2) If SpikeGLX, make sure you write runs to a local SSD"
                     " drive that maintains the required write rate for the"
@@ -537,9 +538,9 @@ bool TrigBase::writeAndInvalData(
     quint64     headCt )
 {
     switch( js ) {
-        case jsNI: return writeDataNI( data, headCt );
-        case jsOB: return writeDataOB( data, headCt, ip );
-        case jsIM: return writeDataIM( data, headCt, ip );
+        case jsNI:          return writeDataNI( data, headCt );
+        case jsOB:          return writeDataOB( data, headCt, ip );
+        default /*jsIM*/:   return writeDataIM( data, headCt, ip );
     }
 }
 
@@ -552,13 +553,13 @@ quint64 TrigBase::sampCount( int js )
     switch( js ) {
         case jsNI: df = dfNi; break;
         case jsOB:
-            for( int ip = 0, np = firstCtOb.size(); ip < np; ++ip ) {
+            for( int ip = 0, np = (int)firstCtOb.size(); ip < np; ++ip ) {
                 if( (df = dfOb[ip]) )
                     goto count;
             }
             break;
         case jsIM:
-            for( int ip = 0, np = firstCtIm.size(); ip < np; ++ip ) {
+            for( int ip = 0, np = (int)firstCtIm.size(); ip < np; ++ip ) {
                 if( (df = dfImAp[ip]) )
                     goto count;
                 if( (df = dfImLf[ip]) )
@@ -585,7 +586,7 @@ void TrigBase::endRun( const QString &err )
         freq = offHertz;
         msec = offmsec;
 
-        for( int ip = 0, np = firstCtIm.size(); ip < np; ++ip ) {
+        for( int ip = 0, np = (int)firstCtIm.size(); ip < np; ++ip ) {
             getErrFlags( jsIM, ip );
             if( dfImAp[ip] ) {
                 if( !svySBTT[ip].isEmpty() )
@@ -603,8 +604,9 @@ void TrigBase::endRun( const QString &err )
         dfImAp.clear();
         dfImLf.clear();
         firstCtIm.clear();
+        kvmRmt.remove( "~svySBTT" );
 
-        for( int ip = 0, np = firstCtOb.size(); ip < np; ++ip ) {
+        for( int ip = 0, np = (int)firstCtOb.size(); ip < np; ++ip ) {
             getErrFlags( jsOB, ip );
             if( dfOb[ip] ) {
                 dfOb[ip]->setRemoteParams( kvmRmt );
@@ -628,7 +630,9 @@ void TrigBase::endRun( const QString &err )
 
     if( !err.isEmpty() ) {
         QString s =
-        QString("Trigger (writing) error [%1]; stopping run.").arg( err );
+        QString(
+        "Trigger (writing) error [%1]; see log for details, stopping run.")
+        .arg( err );
         Error() << s;
         emit daqError( s );
     }
@@ -725,7 +729,7 @@ void TrigBase::statusOnSince( QString &s )
             lastFileT = nowT;
             QFile f( QString("%1/mem.txt")
                     .arg( mainApp()->dataDir() ) );
-            f.open( QIODevice::Append | QIODevice::Text );
+            (void)f.open( QIODevice::Append | QIODevice::Text );
             QTextStream ts( &f );
             ts
             <<(startT >= 0 ? nowT - startT : 0)<<" "
@@ -849,7 +853,7 @@ void TrigBase::statusWrPerf( QString &s )
 
         // report worst case values
 
-        for( int ip = 0, np = firstCtIm.size(); ip < np; ++ip ) {
+        for( int ip = 0, np = (int)firstCtIm.size(); ip < np; ++ip ) {
             if( dfImAp[ip] ) {
                 imFull   = qMax( imFull, dfImAp[ip]->percentFull() );
                 wbps    += dfImAp[ip]->writtenBytes();
@@ -862,7 +866,7 @@ void TrigBase::statusWrPerf( QString &s )
             }
         }
 
-        for( int ip = 0, np = firstCtOb.size(); ip < np; ++ip ) {
+        for( int ip = 0, np = (int)firstCtOb.size(); ip < np; ++ip ) {
             if( dfOb[ip] ) {
                 obFull   = qMax( obFull, dfOb[ip]->percentFull() );
                 wbps    += dfOb[ip]->writtenBytes();
@@ -1035,7 +1039,7 @@ bool TrigBase::writeDataLF(
 
     dst->resize( D - &dst->front() );
 
-    if( dst->size() && !dfImLf[ip]->writeAndInvalSubset( p, *dst ) )
+    if( dst->size() && !dfImLf[ip]->writeAndInvalSamps( *dst ) )
         return false;
 
     return true;
@@ -1050,7 +1054,7 @@ bool TrigBase::writeDataLF(
 //
 bool TrigBase::writeDataIM( vec_i16 &data, quint64 headCt, int ip )
 {
-    int     np      = firstCtIm.size();
+    int     np      = (int)firstCtIm.size();
     bool    isAP    = (ip < np && dfImAp[ip]),
             isLF    = (ip < np && dfImLf[ip]),
             xtra    = false;
@@ -1073,7 +1077,7 @@ bool TrigBase::writeDataIM( vec_i16 &data, quint64 headCt, int ip )
 
                 // need enough data to extrapolate
 
-                if( size / p.stream_nChans( jsIM, ip ) > 12-(headCt%12) )
+                if( size / p.stream_nChans( jsIM, ip ) > 12-int(headCt%12) )
                     xtra = true;
             }
 
@@ -1084,7 +1088,7 @@ bool TrigBase::writeDataIM( vec_i16 &data, quint64 headCt, int ip )
     if( isLF && !writeDataLF( data, headCt, ip, !isAP, xtra ) )
         return false;
 
-    if( isAP && !dfImAp[ip]->writeAndInvalSubset( p, data ) )
+    if( isAP && !dfImAp[ip]->writeAndInvalSamps( data ) )
         return false;
 
     return true;
@@ -1093,7 +1097,7 @@ bool TrigBase::writeDataIM( vec_i16 &data, quint64 headCt, int ip )
 
 bool TrigBase::writeDataOB( vec_i16 &data, quint64 headCt, int ip )
 {
-    int np = firstCtOb.size();
+    int np = (int)firstCtOb.size();
 
     if( ip >= np || !dfOb[ip] )
         return true;
@@ -1103,7 +1107,7 @@ bool TrigBase::writeDataOB( vec_i16 &data, quint64 headCt, int ip )
         dfOb[ip]->setFirstSample( headCt, true );
     }
 
-    return dfOb[ip]->writeAndInvalSubset( p, data );
+    return dfOb[ip]->writeAndInvalSamps( data );
 }
 
 
@@ -1117,7 +1121,7 @@ bool TrigBase::writeDataNI( vec_i16 &data, quint64 headCt )
         dfNi->setFirstSample( headCt, true );
     }
 
-    return dfNi->writeAndInvalSubset( p, data );
+    return dfNi->writeAndInvalSamps( data );
 }
 
 

@@ -91,8 +91,13 @@ FVShankViewTab::~FVShankViewTab()
 /* Public --------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-void FVShankViewTab::init( const ShankMap *map )
+void FVShankViewTab::init( const ShankMap *map, bool autosize )
 {
+    if( autosize ) {
+        set.yPix = 8;
+        SC->saveSettings();
+    }
+
     SC->view()->setRowPix( set.yPix );
     SC->syncYPix( set.yPix );
 
@@ -523,7 +528,8 @@ void FVShankViewTab::expBut()
     }
     else {
         QFileInfo   fi( fn );
-        SC->setStatus( QString("Error opening '%1'").arg( fi.fileName() ) );
+        SC->setStatus( QString("File error <%1> opening(write) '%2'")
+        .arg( f.errorString() ).arg( fi.fileName() ) );
         return;
     }
 }
@@ -546,7 +552,6 @@ void FVShankViewTab::makeWorldMap()
     ShankMap            *m = new ShankMap;
     int                 nC = R->nAP(),
                         ns = R->nSvyShank(),
-                        nb = 1 + f->svyMaxbank(),
                         ng = 0,
                         R0;
 

@@ -100,15 +100,15 @@ The earliest SpikeGLX version to use with quad-probes is
 
 With this version, SpikeGLX and imec move to major API revision 4.0,
 or `API4`. API4 allows imec to better support a wide variety of hardware
-technologies (`tech`). Probes/headstages have tech types {STD, QB, OPTO, NXT}
-and basestation-modules are {STD, OPTO, NXT}. These have to be matched to
+technologies (`tech`). Probes/headstages have tech types {STD, QB, OPTO, NP3}
+and basestation-modules are {STD, OPTO, NP3}. These have to be matched to
 work properly. The rules are pretty simple:
 
 * OneBox is a STD tech.
 * Existing STD-PXI modules are STD tech.
 * Existing OPTO-PXI modules are OPTO tech.
 * OPTO-probes ONLY work in OPTO modules.
-* NXT-probes ONLY work in NXT modules.
+* NP3-probes ONLY work in NP3 modules.
 * QB-probes ONLY work in STD module tech.
 * STD-probes work in any module.
 
@@ -330,16 +330,17 @@ at the cost of your tuned performance.
 ## Broken Shanks
 
 Inevitably shanks "break" which usually means it looks intact externally
-but an internal trace has broken. And this may happen to just one shank
+but an internal trace has broken. And this may happen to one or more shanks
 of your very expensive quad-probe. Can you still get some use out of it?
 
-Not yet...
+Yes...
 
-There is an enhanced `Shift Register` BIST that now reports which shanks
-are good. That works for both QB and 2.0 4-shank probes.
+SpikeGLX versions 20250930 and later allow you to run a quad-probe that
+has at least one good shank. We must acquire 384 channels from each shank
+of a QB probe, but data from the bad shanks are likely erroneous. The link
+below explains how to avoid writing data from bad shanks to files.
 
-However, there is not yet a facility to program and run with the intact
-shanks. That will come soon, so do not discard your probe yet.
+More here: [SpikeGLX_Broken_Shank_Support](SpikeGLX_Broken_Shank_Support.html).
 
 
 _fin_

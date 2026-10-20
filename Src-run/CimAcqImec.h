@@ -15,7 +15,7 @@ class QFile;
 using namespace Neuropixels;
 
 // Older method: Do update( int ip ) only if whole slot paused
-//#define PAUSEWHOLESLOT
+// #define PAUSEWHOLESLOT
 
 /* ---------------------------------------------------------------- */
 /* Types ---------------------------------------------------------- */
@@ -170,7 +170,7 @@ private:
     bool _mt_selectElectrodes( const CimCfg::ImProbeDat &P );
     bool _mt_selectReferences( const CimCfg::ImProbeDat &P );
     bool _mt_selectGains( const CimCfg::ImProbeDat &P );
-    bool _mt_selectAPFiltes( const CimCfg::ImProbeDat &P );
+    bool _mt_selectAPFilters( const CimCfg::ImProbeDat &P );
     bool _mt_setStandby( const CimCfg::ImProbeDat &P );
     bool _mt_writeProbe( const CimCfg::ImProbeDat &P );
 };
@@ -339,6 +339,7 @@ struct ImAcqStream {
                 errPOP[4],
                 errSYNC[4],
                 errMISS[4];
+    PAddr       adr;
     int         fifoAve,
                 fifoN,
                 sumN;
@@ -349,9 +350,6 @@ struct ImAcqStream {
                 nXA,
                 nXD,
                 nCH,
-                slot,
-                port,
-                dock,
                 fetchType;
     quint16     statusLastFetch;
     bool        simType;
@@ -438,7 +436,7 @@ class CimAcqImec : public CimAcq
     friend class  ImAcqWorker;
 
 private:
-    const CimCfg::ImProbeTable  &T;
+    CimCfg::ImProbeTable        &T;
     ImCfgShared                 cfgShr;
     ImAcqShared                 acqShr;
     std::vector<ImSimDat>       simDat;
@@ -447,7 +445,7 @@ private:
     std::vector<int>            ip2simdat;
     ImSimPrbThread              *simThd;
 #ifdef PAUSEWHOLESLOT
-    QSet<int>                   pausStreamsReported;
+    QSet<PAddr>                 pausStreamsReported;
     int                         pausStreamsRequired,
                                 pausSlot;
 #endif
@@ -469,7 +467,7 @@ private:
 #ifdef PAUSEWHOLESLOT
     void pauseSlot( int slot );
     int  pausedSlot() const {QMutexLocker ml( &runMtx ); return pausSlot;}
-    bool pauseAck( int port, int dock );
+    bool pauseAck( const PAddr& adr );
     bool pauseAllAck() const;
 #endif
 
@@ -495,7 +493,7 @@ private:
     void STEPSTART();
 
 // Config common aux
-    bool _aux_sizeStreamBufs();
+    bool _aux_sizeStreamBufs( const CimCfg::ImProbeTable &T );
     bool _aux_initObxSlot( int slot );
     void _aux_doneObxSlot( int slot );
     bool _aux_open( const CimCfg::ImProbeTable &T );
@@ -529,7 +527,7 @@ private:
     bool _mt_configProbes( const CimCfg::ImProbeTable &T );
 
 // Config common trigger/start
-    bool _st_setHwrTriggers();
+    bool _st_setSwrTriggers();
     bool _st_setObxTriggers();
     bool _st_setPXITriggers();
     bool _st_setTriggers();

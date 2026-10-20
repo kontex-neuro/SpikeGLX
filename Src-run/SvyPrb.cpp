@@ -80,11 +80,22 @@ void SvyVSBTT::fromMeta( const DataFile *df )
         // OLD: prepend elem-0
         e.reserve( nmaps = n + 1 );
         // elem-0
+        int shank0 = 0;
+        qv = df->getParam( "imDatPrb_sr_mask" );
+        if( qv.isValid() ) {
+            uint    mask = qv.toUInt();
+            for( int i = 0; mask && i < 32; ++i ) {
+                if( mask & (1 << i) ) {
+                    shank0 = i;
+                    break;
+                }
+            }
+        }
         qint64 t2 = 2 * 30000;
         qv = df->getParam( "imSvySettleSec" );
         if( qv.isValid() )
             t2 = qv.toLongLong() * 30000;
-        e.push_back( SvySBTT( 0, 0, 0, t2 ) );
+        e.push_back( SvySBTT( shank0, 0, 0, t2 ) );
         // elem-1
         e.push_back( E0 );
         // elem-2...
@@ -139,7 +150,7 @@ void SvyPrbRun::initRun()
         E.sns.uiSaveChanStr.clear();
 
         // Adopt user IMRO; set default bank
-        cfg->validIMROTbl( err, E, ip, p.im.prbAll.srAtDetect );
+        cfg->validIMROTbl( err, E, ip, p.im.prbAll.srAtDetect, true, false );
 
         if( E.roTbl->nSvyShank() == 1 )
             vCurShnk[ip] = 0;
@@ -147,6 +158,7 @@ void SvyPrbRun::initRun()
             vCurShnk[ip] = cfg->prbTab.get_iProbe( ip ).srFirstOK();
 
         E.roTbl->fillShankAndBank( vCurShnk[ip], 0 );
+        E.setImroStdbyBits( P.sr_mask );
 
         cfg->validImMaps( err, E, ip );
 
@@ -172,7 +184,9 @@ void SvyPrbRun::initRun()
     p.sns.runName   =
         QString("SvyPrb_%1")
         .arg( dateTime2Str( tCreate, Qt::ISODate ).replace( ":", "." ) );
-    p.sns.fldPerPrb = false;
+    p.sns.exclBadShks   = false;
+    p.sns.fldPerPrb     = false;
+    p.sns.sepShanks     = false;
 
     cfg->setParams( p, false );
 }
@@ -238,8 +252,13 @@ bool SvyPrbRun::nextBank()
         run->grfWaitPaused();
 
         E.roTbl->fillShankAndBank( S, B );
-        E.roTbl->selectSites( P.slot, P.port, P.dock,
-                    true, !p.im.prbAll.srAtDetect || P.srDoCheck() );
+        E.setImroStdbyBits( P.sr_mask );
+
+        if( 0 ) {
+        }
+        else
+            E.roTbl->selectSites4( P.adr, 2 );
+
         E.sns.chanMapFile.clear();
         cfg->validImMaps( err, E, ip );
         run->grfUpdateProbe( ip, true, true );
