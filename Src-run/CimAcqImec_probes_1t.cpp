@@ -117,7 +117,9 @@ warn:
         return false;
     }
 
+#ifdef Q_OS_WIN
     path.replace( "/", "\\" );
+#endif
 
     NP_ErrorCode    err;
 
@@ -174,7 +176,9 @@ warn:
         return false;
     }
 
+#ifdef Q_OS_WIN
     path.replace( "/", "\\" );
+#endif
 
     if( 0 ) {
     }
@@ -236,7 +240,9 @@ warn:
         return false;
     }
 
+#ifdef Q_OS_WIN
     path.replace( "/", "\\" );
+#endif
 
     NP_ErrorCode    err;
 
