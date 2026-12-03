@@ -67,7 +67,7 @@ jobs:
                   cp build/Release/package/SpikeGLX-*-win64.exe install/
 
             - name: Package SpikeGLX (macOS)
-              if: matrix.os == 'macos-26'
+              if: startsWith(matrix.os, 'macos')
               env:
                   CERTIFICATE_BASE64: ${{ secrets.CERTIFICATE_BASE64 }}
                   CERTIFICATE_PWD: ${{ secrets.CERTIFICATE_PWD }}
@@ -129,7 +129,8 @@ jobs:
             - name: Install Qt
               uses: jurplel/install-qt-action@v4
               with:
-                version: '6.11.*'
+                version: '6.10.*'
+                install-deps: 'nosudo'
                 cache: true
 
             - name: Checkout code

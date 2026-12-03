@@ -289,6 +289,9 @@ elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
         BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "$ORIGIN/../lib/SpikeGLX"
     )
+    target_link_options(SpikeGLX PRIVATE
+        "-Wl,-rpath-link,${XDAQ_ROOT_DIR}/lib/xdaq"
+    )
     libxdaqnp_install_runtime(
         PLUGIN_DEST   ${CMAKE_INSTALL_LIBDIR}/SpikeGLX
         SHARED_DEST   ${CMAKE_INSTALL_LIBDIR}/SpikeGLX
