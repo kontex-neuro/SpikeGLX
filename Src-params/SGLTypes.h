@@ -9,7 +9,7 @@
 /* Types ---------------------------------------------------------- */
 /* ---------------------------------------------------------------- */
 
-#define UNSET64 std::numeric_limits<qint64>::max()
+#define UNSET64 (std::numeric_limits<qint64>::max)()
 
 typedef std::vector<qint16> vec_i16;
 
