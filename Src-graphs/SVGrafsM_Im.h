@@ -15,7 +15,9 @@ class SVGrafsM_Im : public SVGrafsM
     Q_OBJECT
 
 private:
-    QAction *spike1Action,
+    QAction *tracesAction,
+            *rasterAction,
+            *spike1Action,
             *spike2Action,
             *spike3Action,
             *spike4Action,
@@ -32,6 +34,7 @@ public:
     virtual void updateRHSFlags();
     virtual void updateProbe( bool shankMap, bool chanMap );
     virtual void setAnatomyPP( const QString &elems, int sk );
+    virtual void getAnatomyPP( std::vector<QString>& velems, int ip );
 
     virtual int chanCount() const;
     virtual int neurChanCount() const;
@@ -53,6 +56,8 @@ private slots:
     void externSelectChan( int ic, bool shift );
     void colorTraces();
 
+    void setTraces();
+    void setRaster();
     void setAudioL();
     void setAudioB();
     void setAudioR();

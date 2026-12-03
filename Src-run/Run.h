@@ -76,11 +76,12 @@ public:
     void grfWaitPaused( int igw = -1 );
     void grfSetFocusMain();
     void grfShowSpikes( int gp, int ip, int ch );
+    void grfShowRaster( int jpanel, bool raster );
     void grfShowColorTTL();
     void grfRefresh();
     void grfShowHideAll();
     void grfMoreTraces();
-    void grfUpdateRHSFlagsAll();
+    void grfUpdateRHSFlagsAll( bool block = true );
     void grfUpdateProbe( int ip, bool shankMap, bool chanMap );
     void grfUpdateWindowTitles();
     void grfClose( GraphsWindow *gw );
