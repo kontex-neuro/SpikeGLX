@@ -452,7 +452,7 @@ QString rmvLastSlash( const QString &path )
 // Folder holding SpikeGLX's own data: _Configs, _Calibration,
 // _Waves, _Tools...
 //
-// Windows: always %LOCALAPPDATA%\SpikeGLX, however SpikeGLX is started.
+// Windows: always %LOCALAPPDATA%\XDAQ-SpikeGLX, however SpikeGLX is started.
 // (Upstream uses the current folder, but an installed copy runs from
 // C:\Program Files\..., where normal users can't write.)
 //
@@ -463,7 +463,7 @@ QString appPath()
         QString local =
             QStandardPaths::writableLocation(
                 QStandardPaths::GenericDataLocation )
-            + "/SpikeGLX";
+            + "/XDAQ-SpikeGLX";
 
         QDir().mkpath( local );
         return local;

@@ -300,7 +300,9 @@ elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
 endif()
 
 # Packaging
-set(CPACK_PACKAGE_NAME ${PROJECT_NAME})
+# Product name, distinct from upstream SpikeGLX. The executable stays SpikeGLX.exe.
+set(PRODUCT_NAME "XDAQ-SpikeGLX")
+set(CPACK_PACKAGE_NAME ${PRODUCT_NAME})
 set(CPACK_PACKAGE_VENDOR "KonteX Neuroscience")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "SpikeGLX for XDAQ")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.txt")
@@ -311,11 +313,17 @@ if (${CMAKE_SYSTEM_NAME} STREQUAL "Windows")
     include (InstallRequiredSystemLibraries)
 
     set(CPACK_GENERATOR "NSIS")
-    set(CPACK_NSIS_DISPLAY_NAME ${PROJECT_NAME})
-    set(CPACK_NSIS_UNINSTALL_NAME "Uninstall SpikeGLX")
+    # Fixed folder and uninstall key (no version), so a new version replaces
+    # the old one in place instead of installing beside it.
+    set(CPACK_PACKAGE_INSTALL_DIRECTORY ${PRODUCT_NAME})
+    set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY ${PRODUCT_NAME})
+    set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+    set(CPACK_NSIS_PACKAGE_NAME ${PRODUCT_NAME})
+    set(CPACK_NSIS_DISPLAY_NAME ${PRODUCT_NAME})
+    set(CPACK_NSIS_UNINSTALL_NAME "Uninstall ${PRODUCT_NAME}")
     set(CPACK_NSIS_MUI_ICON ${ICON_PATH})
     set(CPACK_NSIS_INSTALLED_ICON_NAME "SpikeGLX.exe")
-    set(CPACK_NSIS_MENU_LINKS "SpikeGLX.exe" "SpikeGLX")
+    set(CPACK_NSIS_MENU_LINKS "SpikeGLX.exe" ${PRODUCT_NAME})
 elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Darwin")
 	set(CPACK_GENERATOR "DragNDrop")
     set(CPACK_PRE_BUILD_SCRIPTS "${CMAKE_SOURCE_DIR}/cmake/codesign.cmake")

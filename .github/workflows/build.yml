@@ -142,7 +142,7 @@ jobs:
               if: matrix.base_name == 'windows-x86_64'
               run: |
                   cmake --build build/Release --preset conan-release --target package
-                  cp build/Release/package/SpikeGLX-*-win64.exe install/
+                  cp build/Release/package/XDAQ-SpikeGLX-*-win64.exe install/
 
             - name: Sign installer (Windows)
               if: runner.os == 'Windows' && env.SIGN == 'true'
@@ -150,7 +150,7 @@ jobs:
               env:
                   KMS_KEY_PATH: ${{ secrets.KMS_KEY_PATH }}
               run: |
-                $installer = Get-ChildItem install -Filter "SpikeGLX-*-win64.exe" |
+                $installer = Get-ChildItem install -Filter "XDAQ-SpikeGLX-*-win64.exe" |
                   Select-Object -ExpandProperty FullName
                 if (@($installer).Count -ne 1) { throw "Expected one installer in install/, found: $installer" }
                 ./.github/scripts/sign-windows.ps1 $installer
@@ -178,10 +178,10 @@ jobs:
                   # Notarize
                   xcrun notarytool store-credentials "kontex" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PWD"
                   find build/Release/package \
-                    -name 'SpikeGLX-*-Darwin.dmg' \
+                    -name 'XDAQ-SpikeGLX-*-Darwin.dmg' \
                     -exec xcrun notarytool submit {} --keychain-profile "kontex" --wait \; \
                     -exec xcrun stapler staple {} \;
-                  cp build/Release/package/SpikeGLX-*-Darwin.dmg install/
+                  cp build/Release/package/XDAQ-SpikeGLX-*-Darwin.dmg install/
             
             - name: zip
               shell: bash
