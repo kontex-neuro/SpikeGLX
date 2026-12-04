@@ -287,6 +287,7 @@ MainApp::MainApp( int &argc, char **argv )
 
     Log() << VERS_SGLX_STR;
     Log() << "Application started";
+    Log() << "Data folder: " << QDir::toNativeSeparators( appPath() );
 
     mxWin = new MetricsWindow;
     ConnectUI( mxWin, SIGNAL(closed(QWidget*)), this, SLOT(modelessClosed(QWidget*)) );
