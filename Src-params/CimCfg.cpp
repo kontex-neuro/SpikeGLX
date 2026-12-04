@@ -278,6 +278,30 @@ bool CimCfg::ImProbeTable::haveQualCalFiles() const
 }
 
 
+// USB basestation port count (XDAQ varies); 2 if unknown.
+// Min 2: getCfgSlots reads dock count from the port-2 entry.
+//
+static int obxPortCount( int ID, int slot )
+{
+#ifdef HAVE_IMEC
+    int n = 0;
+
+    if( slot >= CimCfg::imSlotUSBMin && slot < CimCfg::imSlotUSBLim
+        && SUCCESS == np_mapBS( ID, slot )
+        && SUCCESS == np_getBSCSupportedPortCount( slot, &n )
+        && n >= 2 && n <= 4 ) {
+
+        return n;
+    }
+#else
+    Q_UNUSED( ID )
+    Q_UNUSED( slot )
+#endif
+
+    return 2;
+}
+
+
 // Update:
 // - In-memory probe and slot tables.
 // - Config file improbetable.
@@ -298,7 +322,9 @@ void CimCfg::ImProbeTable::setCfgSlots( const QVector<CfgSlot> &vCS )
         if( CS.show == 0 )
             continue;
 
-        for( int iport = 1, nport = (CS.ID ? 2 : 4); iport <= nport; ++iport ) {
+        int nport = (CS.ID ? obxPortCount( CS.ID, CS.slot ) : 4);
+
+        for( int iport = 1; iport <= nport; ++iport ) {
             for( int idock = 1; idock <= CS.show; ++idock ) {
 
                 bool    enab = setEnabled.has( PAddr(CS.slot, iport, idock) );
@@ -577,7 +603,7 @@ bool CimCfg::ImProbeTable::anySlotPXIType() const
 bool CimCfg::ImProbeTable::anySlotUSBType() const
 {
     foreach( int slot, slotsUsed ) {
-        if( slot >= imSlotUSBMin && slot < imSlotUSBLim )
+        if( slot >= CimCfg::imSlotUSBMin && slot < CimCfg::imSlotUSBLim )
             return true;
     }
 
