@@ -280,19 +280,49 @@ bool CimCfg::ImProbeTable::haveQualCalFiles() const
 
 // USB basestation port count (XDAQ varies); 2 if unknown.
 // Min 2: getCfgSlots reads dock count from the port-2 entry.
+// If the box is already mapped to another slot, ask that slot.
 //
 static int obxPortCount( int ID, int slot )
 {
 #ifdef HAVE_IMEC
-    int n = 0;
+    QString         why;
+    int             n   = 0,
+                    at  = slot;
+    bool            usb = slot >= CimCfg::imSlotUSBMin
+                            && slot < CimCfg::imSlotUSBLim;
+    NP_ErrorCode    err = (usb ? np_mapBS( ID, slot ) : WRONG_SLOT);
 
-    if( slot >= CimCfg::imSlotUSBMin && slot < CimCfg::imSlotUSBLim
-        && SUCCESS == np_mapBS( ID, slot )
-        && SUCCESS == np_getBSCSupportedPortCount( slot, &n )
-        && n >= 2 && n <= 4 ) {
+    if( err != SUCCESS ) {
 
-        return n;
+        basestationID   bs;
+        bs.platformid   = NPPlatform_USB;
+        bs.ID           = ID;
+
+        if( !np_tryGetSlotID( &bs, &at ) || at < 0 ) {
+            why = "not mapped to any slot; " + (usb ?
+                    QString("mapBS(slot %1)%2").arg( slot )
+                    .arg( makeErrorString( err ) ) :
+                    QString("slot %1 is not a USB slot.").arg( slot ));
+            at  = -1;
+        }
     }
+
+    if( at >= 0 ) {
+
+        err = np_getBSCSupportedPortCount( at, &n );
+
+        if( err != SUCCESS )
+            why = QString("getBSCSupportedPortCount(slot %1)%2")
+                    .arg( at ).arg( makeErrorString( err ) );
+        else if( n < 2 || n > 4 )
+            why = QString("reported %1 ports, outside 2..4.").arg( n );
+        else {
+            Log() << QString("OneBox %1: %2 ports").arg( ID ).arg( n );
+            return n;
+        }
+    }
+
+    Warning() << QString("OneBox %1: using 2 ports: %2").arg( ID ).arg( why );
 #else
     Q_UNUSED( ID )
     Q_UNUSED( slot )
