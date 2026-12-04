@@ -15,6 +15,11 @@
 #include <QRegularExpression>
 #include <QUrl>
 
+#ifdef Q_OS_WIN
+#include <QStandardPaths>
+#include <QTemporaryFile>
+#endif
+
 #ifdef Q_OS_LINUX
 #include <QDataStream>
 #endif
@@ -445,8 +450,47 @@ QString rmvLastSlash( const QString &path )
 }
 
 
+#ifdef Q_OS_WIN
+// True if we can create a file in dir. QFileInfo::isWritable() does not
+// check NTFS permissions, so actually try.
+//
+static bool dirIsWritable( const QString &dir )
+{
+    QTemporaryFile  f( dir + "/.sglx_write_test_XXXXXX" );
+
+    return f.open();
+}
+#endif
+
+
+// Folder holding SpikeGLX's own data: _Configs, _Calibration,
+// _Waves, _Tools...
+//
+// Windows: the current folder, as upstream, if it is writable.
+// Started from an installed copy (C:\Program Files\...), it is not
+// writable by normal users and settings would be silently lost, so
+// use %LOCALAPPDATA%\SpikeGLX instead.
+//
 QString appPath()
 {
+#ifdef Q_OS_WIN
+    static const QString winPath = []() {
+        QString cur = QDir::currentPath();
+
+        if( dirIsWritable( cur ) )
+            return cur;
+
+        QString local =
+            QStandardPaths::writableLocation(
+                QStandardPaths::GenericDataLocation )
+            + "/SpikeGLX";
+
+        QDir().mkpath( local );
+        return local;
+    }();
+
+    return winPath;
+#else
     QString path;
 
 #ifdef Q_OS_LINUX
@@ -466,6 +510,7 @@ QString appPath()
 #endif
 
     return path;
+#endif
 }
 
 
